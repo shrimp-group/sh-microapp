@@ -6,7 +6,7 @@
 <!--
   sh-microapp Checkstyle 规则（方向 1：质量门禁落地）
   原则：初始阶段规则克制，error 阻断 + warning 提示，逐步收紧。
-  参照：sh-harness/docs/harness-spec.md（Pre-commit lint）、docs/coding-standards/java.md
+  参照：sh-harness/docs/harness-spec.md（Pre-commit lint）、sh-harness/docs/standards/java-p3c.md
 -->
 <module name="Checker">
     <property name="charset" value="UTF-8"/>
