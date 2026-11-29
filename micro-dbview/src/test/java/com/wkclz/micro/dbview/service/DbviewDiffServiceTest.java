@@ -146,6 +146,17 @@ class DbviewDiffServiceTest {
         assertEquals("表不存在: db.t_missing", ex.getMessage());
     }
 
+    @Test
+    void shouldRejectDatasourceWhenDdlBlank() {
+        TableInfo table = new TableInfo();
+        table.setTableName("t_user");
+        when(metadataService.getTables(1L, "db")).thenReturn(List.of(table));
+        when(metadataService.getTableDdl(1L, "db", "t_user")).thenReturn(" ");
+        SchemaDiffReq req = req(datasourceSource(1L, "db", null), ddlTextSource(BASE_DDL));
+        ValidationException ex = assertThrows(ValidationException.class, () -> diffService.diff(req));
+        assertEquals("获取建表 DDL 失败: db.t_user", ex.getMessage());
+    }
+
     private DiffSourceReq datasourceSource(Long datasourceId, String schemaName, String tableName) {
         DiffSourceReq source = new DiffSourceReq();
         source.setType(SourceType.DATASOURCE);

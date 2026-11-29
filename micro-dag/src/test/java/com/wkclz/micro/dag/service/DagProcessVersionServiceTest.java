@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -235,5 +236,204 @@ class DagProcessVersionServiceTest {
 
         ValidationException e = assertThrows(ValidationException.class, () -> service.updateDraft(req));
         assertTrue(e.getMessage().contains("仅 DRAFT 版本可修改"));
+    }
+
+    // ---------- load ----------
+
+    @Test
+    void load_notExist_throws() {
+        when(mapper.selectOneByEntity(any())).thenReturn(null);
+        ValidationException e = assertThrows(ValidationException.class, () -> service.load("d1", 1));
+        assertTrue(e.getMessage().contains("版本不存在"));
+    }
+
+    @Test
+    void load_noNodes_throws() {
+        when(mapper.selectOneByEntity(any())).thenReturn(version());
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of());
+        ValidationException e = assertThrows(ValidationException.class, () -> service.load("d1", 0));
+        assertTrue(e.getMessage().contains("版本无节点"));
+    }
+
+    @Test
+    void load_edgesNull_processMissing_tolerates() {
+        // 边行缺失 → 空边集；主表流程缺失 → 名称置 null
+        when(mapper.selectOneByEntity(any())).thenReturn(version());
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of(nodeRow("start", NodeType.START.getCode(), null),
+            nodeRow("end", NodeType.END.getCode(), null)));
+        when(edgeMapper.selectByEntity(any())).thenReturn(null);
+        when(processMapper.selectOneByEntity(any())).thenReturn(null);
+
+        com.wkclz.micro.dag.bean.dto.DagDefModel def = service.load("d1", 0);
+
+        assertEquals(List.of(), def.getEdges());
+        assertEquals(null, def.getDagName());
+        assertEquals(2, def.getNodes().size());
+    }
+
+    // ---------- createDraft 校验 ----------
+
+    @Test
+    void createDraft_blankDagCode_throws() {
+        ValidationException e = assertThrows(ValidationException.class,
+            () -> service.createDraft(createReq(null, "名")));
+        assertTrue(e.getMessage().contains("dagCode 不能为空"));
+    }
+
+    @Test
+    void createDraft_blankDagName_throws() {
+        ValidationException e = assertThrows(ValidationException.class,
+            () -> service.createDraft(createReq("d1", " ")));
+        assertTrue(e.getMessage().contains("dagName 不能为空"));
+    }
+
+    @Test
+    void createDraft_invalidDefinition_throws() {
+        when(processMapper.selectOneByEntity(any())).thenReturn(process());
+        ProcessVersionCreateReq req = createReq("d1", "名");
+        req.setNodes(List.of());
+        req.setEdges(List.of());
+
+        ValidationException e = assertThrows(ValidationException.class, () -> service.createDraft(req));
+        assertTrue(e.getMessage().contains("定义校验失败"));
+    }
+
+    // ---------- updateDraft ----------
+
+    private ProcessVersionUpdateReq updateReq(Long id, String dagName) {
+        ProcessVersionUpdateReq req = new ProcessVersionUpdateReq();
+        req.setId(id);
+        req.setDagName(dagName);
+        req.setNodes(List.of(node("start", NodeType.START.getCode(), null), node("n1", null, "h1"),
+            node("end", NodeType.END.getCode(), null)));
+        req.setEdges(List.of(edge("start", "n1"), edge("n1", "end")));
+        return req;
+    }
+
+    @Test
+    void updateDraft_idNull_throws() {
+        ValidationException e = assertThrows(ValidationException.class,
+            () -> service.updateDraft(updateReq(null, "名")));
+        assertTrue(e.getMessage().contains("id 不能为空"));
+    }
+
+    @Test
+    void updateDraft_versionMissing_throws() {
+        when(mapper.selectById(404L)).thenReturn(null);
+        ValidationException e = assertThrows(ValidationException.class,
+            () -> service.updateDraft(updateReq(404L, "名")));
+        assertTrue(e.getMessage().contains("版本不存在"));
+    }
+
+    @Test
+    void updateDraft_success_rebuildsAndSyncsName() {
+        when(mapper.selectById(9L)).thenReturn(version());
+        when(processMapper.selectOneByEntity(any())).thenReturn(process());
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of());
+        when(edgeMapper.selectByEntity(any())).thenReturn(List.of());
+
+        Long id = service.updateDraft(updateReq(9L, "新名"));
+
+        assertEquals(1L, id);
+        verify(processMapper).updateById(any(DagProcess.class));
+        verify(nodeMapper, times(3)).insert(any(DagNode.class));
+        verify(edgeMapper, times(2)).insert(any(DagEdge.class));
+    }
+
+    @Test
+    void updateDraft_processMissing_throws() {
+        when(mapper.selectById(9L)).thenReturn(version());
+        when(processMapper.selectOneByEntity(any())).thenReturn(null);
+
+        ValidationException e = assertThrows(ValidationException.class,
+            () -> service.updateDraft(updateReq(9L, "名")));
+        assertTrue(e.getMessage().contains("流程不存在"));
+    }
+
+    @Test
+    void updateDraft_sameName_skipsUpdate() {
+        // 名称相同跳过主表更新
+        DagProcess same = process();
+        same.setDagName("同名");
+        when(mapper.selectById(9L)).thenReturn(version());
+        when(processMapper.selectOneByEntity(any())).thenReturn(same);
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of());
+        when(edgeMapper.selectByEntity(any())).thenReturn(List.of());
+
+        service.updateDraft(updateReq(9L, "同名"));
+
+        verify(processMapper, never()).updateById(any(DagProcess.class));
+    }
+
+    // ---------- publish ----------
+
+    @Test
+    void publish_versionMissing_throws() {
+        when(mapper.selectById(404L)).thenReturn(null);
+        ValidationException e = assertThrows(ValidationException.class, () -> service.publish(404L));
+        assertTrue(e.getMessage().contains("版本不存在"));
+    }
+
+    @Test
+    void publish_validationFailed_throws() {
+        // 定义不满足入口/汇点约束 → 发布校验失败
+        DagProcessVersion d = version();
+        when(mapper.selectById(1L)).thenReturn(d);
+        when(mapper.selectOneByEntity(any())).thenReturn(d);
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of(nodeRow("a", null, "h1")));
+        when(edgeMapper.selectByEntity(any())).thenReturn(List.of());
+
+        ValidationException e = assertThrows(ValidationException.class, () -> service.publish(1L));
+        assertTrue(e.getMessage().contains("发布校验失败"));
+    }
+
+    // ---------- detail / versionList ----------
+
+    @Test
+    void detail_success_assemblesResp() {
+        DagProcessVersion v = version();
+        v.setDagVersion(2);
+        v.setStatus(ProcessStatus.PUBLISHED.name());
+        when(mapper.selectById(1L)).thenReturn(v);
+        when(mapper.selectOneByEntity(any())).thenReturn(v);
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of(
+            nodeRow("start", NodeType.START.getCode(), null), nodeRow("n1", null, "h1"),
+            nodeRow("end", NodeType.END.getCode(), null)));
+        when(edgeMapper.selectByEntity(any())).thenReturn(List.of(edgeRow("start", "n1")));
+        when(processMapper.selectOneByEntity(any())).thenReturn(process());
+
+        com.wkclz.micro.dag.bean.resp.ProcessVersionDetailResp resp = service.detail(1L);
+
+        assertEquals(1L, resp.getId());
+        assertEquals("d1", resp.getDagCode());
+        assertEquals("旧名", resp.getDagName());
+        assertEquals(2, resp.getDagVersion());
+        assertEquals(ProcessStatus.PUBLISHED.name(), resp.getStatus());
+        assertEquals(3, resp.getNodes().size());
+        assertEquals(1, resp.getEdges().size());
+    }
+
+    @Test
+    void detail_notExist_throws() {
+        when(mapper.selectById(404L)).thenReturn(null);
+        assertThrows(ValidationException.class, () -> service.detail(404L));
+    }
+
+    @Test
+    void versionList_sortedByVersionDesc() {
+        DagProcessVersion v0 = version();
+        v0.setDagVersion(0);
+        v0.setStatus(ProcessStatus.DRAFT.name());
+        DagProcessVersion v1 = version();
+        v1.setDagVersion(1);
+        v1.setStatus(ProcessStatus.PUBLISHED.name());
+        when(mapper.selectByEntity(any())).thenReturn(List.of(v0, v1));
+
+        List<com.wkclz.micro.dag.bean.resp.ProcessVersionResp> list = service.versionList("d1");
+
+        assertEquals(2, list.size());
+        assertEquals(1, list.get(0).getDagVersion());
+        assertEquals(0, list.get(1).getDagVersion());
+        assertEquals(ProcessStatus.DRAFT.name(), list.get(1).getStatus());
     }
 }

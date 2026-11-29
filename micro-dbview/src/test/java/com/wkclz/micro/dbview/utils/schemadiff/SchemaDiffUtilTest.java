@@ -9,6 +9,7 @@ import com.wkclz.micro.dbview.utils.schemadiff.model.DiffResult;
 import com.wkclz.micro.dbview.utils.schemadiff.model.DiffScope;
 import com.wkclz.micro.dbview.utils.schemadiff.model.DiffStatus;
 import com.wkclz.micro.dbview.utils.schemadiff.model.IndexDef;
+import com.wkclz.micro.dbview.utils.schemadiff.model.TableDiff;
 import com.wkclz.micro.dbview.utils.schemadiff.model.TableStructure;
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +18,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SchemaDiffUtilTest {
@@ -300,5 +303,147 @@ class SchemaDiffUtilTest {
         assertEquals(1, ddls.size());
         assertTrue(ddls.get(0).contains("`code` DESC"));
         assertFalse(ddls.get(0).contains("`code DESC`"));
+    }
+
+    // ===== 以下为分支覆盖补齐：默认参数/同步 DDL 边界/属性子句/索引子句 =====
+
+    @Test
+    void shouldUseDefaultOptionsWhenNull() {
+        TableStructure base = table("t", column("id", "bigint", false, null, null));
+        TableStructure other = table("t", column("id", "int", false, null, null));
+        DiffResult result = SchemaDiffUtil.diff(Map.of("t", base), Map.of("t", other), null);
+        assertEquals(DiffStatus.CHANGED, result.getTables().get(0).getStatus());
+        assertFalse(SchemaDiffUtil.generateSyncDdl(result, null).isEmpty());
+        assertNull(SchemaDiffUtil.normalizeColumnType(null));
+    }
+
+    @Test
+    void shouldThrowWhenOnlyBaseTableMissingOriginalDdl() {
+        TableStructure base = table("t_new", column("id", "bigint", false, null, null));
+        base.setOriginalDdl(null);
+        TableStructure other = table("t_old", column("id", "bigint", false, null, null));
+        DiffResult result = SchemaDiffUtil.diff(Map.of("t_new", base), Map.of("t_old", other), new DiffOptions());
+        assertThrows(Exception.class, () -> SchemaDiffUtil.generateSyncDdl(result, new DiffOptions()));
+    }
+
+    @Test
+    void shouldAppendSemicolonToOriginalDdlWithoutIt() {
+        TableStructure base = table("t_new", column("id", "bigint", false, null, null));
+        base.setOriginalDdl("CREATE TABLE `t_new` (`id` bigint NOT NULL)");
+        TableStructure other = table("t_old", column("id", "bigint", false, null, null));
+        DiffResult result = SchemaDiffUtil.diff(Map.of("t_new", base), Map.of("t_old", other), new DiffOptions());
+        List<String> ddls = SchemaDiffUtil.generateSyncDdl(result, new DiffOptions());
+        assertTrue(ddls.get(0).endsWith(";"));
+    }
+
+    @Test
+    void shouldSkipSameTableInSyncDdl() {
+        ColumnDef col = column("id", "bigint", false, null, null);
+        DiffResult result = SchemaDiffUtil.diff(Map.of("t", table("t", col)), Map.of("t", table("t", column("id", "bigint", false, null, null))), new DiffOptions());
+        assertTrue(SchemaDiffUtil.generateSyncDdl(result, new DiffOptions()).isEmpty());
+    }
+
+    @Test
+    void shouldReturnEmptyClausesForChangedWithoutClauses() {
+        TableDiff td = new TableDiff();
+        td.setTableName("t");
+        td.setStatus(DiffStatus.CHANGED);
+        td.setItems(List.of(DiffItem.changed(DiffScope.COLUMN, "id", "position", "1", "2")));
+        td.setBaseStructure(new TableStructure());
+        td.setOtherStructure(new TableStructure());
+        DiffResult result = new DiffResult();
+        result.setTables(List.of(td));
+        assertTrue(SchemaDiffUtil.generateSyncDdl(result, new DiffOptions()).isEmpty());
+    }
+
+    @Test
+    void shouldReorderColumnsWhenPositionChanged() {
+        TableStructure base = table("t", column("id", "bigint", false, null, null), column("name", "varchar(64)", true, null, null));
+        TableStructure other = table("t", column("name", "varchar(64)", true, null, null), column("id", "bigint", false, null, null));
+        DiffResult result = SchemaDiffUtil.diff(Map.of("t", base), Map.of("t", other), new DiffOptions());
+        List<String> ddls = SchemaDiffUtil.generateSyncDdl(result, new DiffOptions());
+        assertEquals(1, ddls.size());
+        assertTrue(ddls.get(0).contains("MODIFY COLUMN `id` bigint NOT NULL FIRST"));
+        assertTrue(ddls.get(0).contains("MODIFY COLUMN `name` varchar(64) AFTER `id`"));
+    }
+
+    @Test
+    void shouldEscapeNullTableComment() {
+        TableStructure base = table("t", column("id", "bigint", false, null, null));
+        base.setTableComment(null);
+        TableStructure other = table("t", column("id", "bigint", false, null, null));
+        other.setTableComment("x");
+        DiffResult result = SchemaDiffUtil.diff(Map.of("t", base), Map.of("t", other), new DiffOptions());
+        List<String> ddls = SchemaDiffUtil.generateSyncDdl(result, new DiffOptions());
+        assertTrue(ddls.get(0).contains("COMMENT ''"));
+    }
+
+    @Test
+    void shouldGenerateAllTableOptionClauses() {
+        TableStructure base = table("t", column("id", "bigint", false, null, null));
+        base.setAutoIncrement(100L);
+        base.setCharset("utf8mb4");
+        base.setCollate("utf8mb4_bin");
+        base.setRowFormat("DYNAMIC");
+        DiffResult result = SchemaDiffUtil.diff(Map.of("t", base), Map.of("t", table("t", column("id", "bigint", false, null, null))), new DiffOptions());
+        List<String> ddls = SchemaDiffUtil.generateSyncDdl(result, new DiffOptions());
+        assertTrue(ddls.get(0).contains("AUTO_INCREMENT=100"));
+        assertTrue(ddls.get(0).contains("DEFAULT CHARSET=utf8mb4"));
+        assertTrue(ddls.get(0).contains("COLLATE=utf8mb4_bin"));
+        assertTrue(ddls.get(0).contains("ROW_FORMAT=DYNAMIC"));
+    }
+
+    @Test
+    void shouldGenerateColumnBodyWithAllAttributes() {
+        ColumnDef full = column("ts", "datetime", false, "CURRENT_TIMESTAMP", "时间");
+        full.setAutoIncrement(true);
+        full.setExtra("CURRENT_TIMESTAMP");
+        full.setColumnCharset("utf8mb4");
+        full.setColumnCollate("utf8mb4_bin");
+        ColumnDef numeric = column("score", "decimal(10,2)", true, "5", null);
+        ColumnDef quoted = column("label", "varchar(32)", true, "abc", null);
+        TableStructure base = table("t", full, numeric, quoted);
+        base.getColumns().get(1).setAutoIncrement(true);
+        DiffResult result = SchemaDiffUtil.diff(Map.of("t", base), Map.of("t", table("t", column("id", "bigint", false, null, null))), new DiffOptions());
+        List<String> ddls = SchemaDiffUtil.generateSyncDdl(result, new DiffOptions());
+        String ddl = ddls.get(0);
+        assertTrue(ddl.contains("ADD COLUMN `ts` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP AUTO_INCREMENT COMMENT '时间' ON UPDATE CURRENT_TIMESTAMP CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"));
+        assertTrue(ddl.contains("ADD COLUMN `score` decimal(10,2) DEFAULT 5 AUTO_INCREMENT"));
+        assertTrue(ddl.contains("ADD COLUMN `label` varchar(32) DEFAULT 'abc'"));
+    }
+
+    @Test
+    void shouldGenerateUniqueHashIndexWithCommentAndPrefixColumn() {
+        IndexDef idx = index("uk_code", true, "code(191) DESC", "id");
+        idx.setIndexType("HASH");
+        idx.setComment("备注");
+        TableStructure base = table("t", column("code", "varchar(32)", false, null, null), column("id", "bigint", false, null, null));
+        base.getIndexes().add(idx);
+        TableStructure other = table("t", column("code", "varchar(32)", false, null, null), column("id", "bigint", false, null, null));
+        DiffResult result = SchemaDiffUtil.diff(Map.of("t", base), Map.of("t", other), new DiffOptions());
+        List<String> ddls = SchemaDiffUtil.generateSyncDdl(result, new DiffOptions());
+        assertTrue(ddls.get(0).contains("ADD UNIQUE INDEX `uk_code` (`code`(191) DESC, `id`) USING HASH COMMENT '备注'"));
+    }
+
+    @Test
+    void shouldDropIndexWhenOnlyOtherHasIt() {
+        TableStructure base = table("t", column("code", "varchar(32)", false, null, null));
+        TableStructure other = table("t", column("code", "varchar(32)", false, null, null));
+        other.getIndexes().add(index("idx_old", false, "code"));
+        DiffResult result = SchemaDiffUtil.diff(Map.of("t", base), Map.of("t", other), new DiffOptions());
+        List<String> ddls = SchemaDiffUtil.generateSyncDdl(result, new DiffOptions());
+        assertTrue(ddls.get(0).contains("DROP INDEX `idx_old`"));
+    }
+
+    @Test
+    void generateSyncDdlShouldRejectUnknownTableOptionProperty() {
+        TableDiff td = new TableDiff();
+        td.setTableName("t");
+        td.setStatus(DiffStatus.CHANGED);
+        td.getItems().add(DiffItem.changed(DiffScope.TABLE, "t", "bogus", "a", "b"));
+        DiffResult result = new DiffResult();
+        result.getTables().add(td);
+
+        assertThrows(Exception.class, () -> SchemaDiffUtil.generateSyncDdl(result, new DiffOptions()));
     }
 }

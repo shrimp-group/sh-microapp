@@ -50,4 +50,24 @@ class NodeHandlerRegistryTest {
     void category_defaultsToBusiness() {
         assertEquals(NodeCategory.BUSINESS, new DummyHandler("a").category());
     }
+
+    @Test
+    void all_returnsRegisteredSnapshot() {
+        NodeHandlerRegistry registry = registryOf(List.of(new DummyHandler("a"), new DummyHandler("b")));
+        List<NodeHandler> all = registry.all();
+        assertEquals(2, all.size());
+        // 副本语义：修改原注册表不影响已取出的列表
+        assertEquals("a", all.get(0).nodeCode());
+        assertEquals("b", all.get(1).nodeCode());
+    }
+
+    @Test
+    void defaultMethods_nodeNameDelegatesToCode_cleanupNoOp_paramSchemaEmpty() {
+        // 匿名实现不覆写 default 方法：nodeName 取 nodeCode、cleanup 空实现、paramSchema 空
+        DummyHandler handler = new DummyHandler("a");
+        assertEquals("a", handler.nodeName());
+        NodeContext ctx = new NodeContext("INS-1", "a", "TRC-1", 1, null, () -> false);
+        handler.cleanup(ctx);
+        assertEquals(List.of(), handler.paramSchema());
+    }
 }

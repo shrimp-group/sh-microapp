@@ -66,4 +66,9 @@ class DagNodeInstanceServiceTest {
         when(mapper.selectOneByEntity(any())).thenReturn(null);
         assertThrows(ValidationException.class, () -> service.nodeDetail(INSTANCE_CODE, NODE_CODE));
     }
+
+    @Test
+    void init_logs() {
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> service.init());
+    }
 }

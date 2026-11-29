@@ -162,6 +162,26 @@ class DagReadyCalculatorTest {
     }
 
     @Test
+    void shouldNotSkipPendingNodeWithoutIncomingEdges() {
+        // PENDING 且无入边（起始节点）：不参与级联跳过
+        NodeDef a = new NodeDef(); a.setCode("a"); a.setHandler("h-a");
+        DagDefModel def = new DagDefModel();
+        def.setNodes(List.of(a));
+        def.setEdges(List.of());
+        assertEquals(Set.of(), calc.cascadeSkips(def, status("a", NodeStatus.PENDING), Map.of(), Map.of()));
+    }
+
+    @Test
+    void shouldNotSkipWhenConditionEdgeEvaluatesTrue() {
+        // a SUCCESS 且条件边求值 true：c 满足，不级联跳过
+        DagDefModel def = defWithCondition("${ctx.t} == 'api'");
+        Map<String, NodeStatus> all = new HashMap<>();
+        all.put("a", NodeStatus.SUCCESS);
+        all.put("c", NodeStatus.PENDING);
+        assertEquals(Set.of(), calc.cascadeSkips(def, all, Map.of("t", "api"), Map.of()));
+    }
+
+    @Test
     void shouldComputeInstanceTerminal() {
         Map<String, NodeStatus> all = new HashMap<>();
         all.put("a", NodeStatus.SUCCESS);

@@ -264,6 +264,50 @@ class DagSchedulerTest {
         verify(worker, times(1)).submit(any(), any());
     }
 
+    @Test
+    void init_logs() {
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> scheduler.init());
+    }
+
+    @Test
+    void scan_reclaimsExpiredLease_exhausted_failLog() {
+        // attempt > maxRetry 视为重试耗尽：回收事件记 FAIL 而非 LEASE_RECLAIM
+        DagNodeInstance expired = node("A", null);
+        expired.setStatus("RUNNING");
+        expired.setAttempt(3);
+        expired.setMaxRetry(2);
+        expired.setLeaseOwner("other-worker");
+        when(instanceMapper.listRunning()).thenReturn(List.of());
+        when(nodeMapper.listExpiredLease(any())).thenReturn(List.of(expired));
+        when(nodeMapper.reclaimExpiredLease(any())).thenReturn(1);
+
+        scheduler.scan();
+
+        verify(logService).log(eq(INSTANCE_CODE), eq("A"), eq(3), eq(ExecutionEvent.FAIL),
+                anyString(), eq("other-worker"));
+    }
+
+    @Test
+    void scan_defMissingClaimedNode_fallsBackToWorker() {
+        // 定义中无该节点（历史遗留节点）：按 NORMAL 走 worker 执行链路
+        DagInstance instance = instance();
+        DagNodeInstance node = node("A", null);
+        when(instanceMapper.listRunning()).thenReturn(List.of(instance));
+        when(nodeMapper.listByInstanceCode(INSTANCE_CODE)).thenReturn(List.of(node));
+        when(readyCalculator.readyNodes(any(), any(), any(), any())).thenReturn(Set.of("A"));
+        when(nodeMapper.casClaim(any(NodeInstanceLeaseDto.class))).thenReturn(1);
+        DagDefModel def = new DagDefModel();
+        NodeDef other = new NodeDef();
+        other.setCode("X");
+        def.setNodes(List.of(other));
+        when(versionService.load(any(), any())).thenReturn(def);
+
+        scheduler.scan();
+
+        verify(worker).submit(any(DagNodeInstance.class), eq(instance));
+        verify(engineService, never()).onSuccess(any(), any(), any());
+    }
+
     private DagInstance instance() {
         DagInstance instance = new DagInstance();
         instance.setInstanceCode(INSTANCE_CODE);

@@ -81,4 +81,44 @@ class DagExpressionEvaluatorTest {
         assertTrue(evaluator.evaluate("${ctx.flag}", ctx(), outs()));
         assertEquals(false, evaluator.evaluate("${ctx.empty}", ctx(), outs()));
     }
+
+    @Test
+    void shouldEvaluateLessOrEqual() {
+        assertTrue(evaluator.evaluate("${ctx.count} <= 3", ctx(), outs()));
+        assertEquals(false, evaluator.evaluate("${ctx.count} <= 2", ctx(), outs()));
+    }
+
+    @Test
+    void shouldReturnFalseWhenOrderedCompareWithNull() {
+        // 有序比较任一侧为 null 一律 false
+        assertEquals(false, evaluator.evaluate("${ctx.empty} > 1", ctx(), outs()));
+        assertEquals(false, evaluator.evaluate("'x' > ${ctx.empty}", ctx(), outs()));
+    }
+
+    @Test
+    void shouldThrowOnTruthyOperandFollowedByAnd() {
+        // 真值单值表达式与 and 组合属语法限制：报不支持的运算符
+        DagExpressionEvaluator.DagExpressionException ex = assertThrows(
+            DagExpressionEvaluator.DagExpressionException.class,
+            () -> evaluator.evaluate("${ctx.flag} and ${ctx.count} > 1", ctx(), outs()));
+        assertTrue(ex.getMessage().contains("不支持的运算符"));
+    }
+
+    @Test
+    void shouldThrowOnUnsupportedPlaceholderPrefix() {
+        // 占位符仅支持 ${ctx.*} 与 ${out.<nodeCode>.*}
+        DagExpressionEvaluator.DagExpressionException ex = assertThrows(
+            DagExpressionEvaluator.DagExpressionException.class,
+            () -> evaluator.evaluate("${foo.bar} == 1", ctx(), outs()));
+        assertTrue(ex.getMessage().contains("占位符仅支持"));
+    }
+
+    @Test
+    void shouldThrowOnUnconsumedTokens() {
+        // 多余的右括号：表达式结束后仍有未消费记号
+        DagExpressionEvaluator.DagExpressionException ex = assertThrows(
+            DagExpressionEvaluator.DagExpressionException.class,
+            () -> evaluator.evaluate("(1 == 1))", ctx(), outs()));
+        assertTrue(ex.getMessage().contains("未消费的记号"));
+    }
 }

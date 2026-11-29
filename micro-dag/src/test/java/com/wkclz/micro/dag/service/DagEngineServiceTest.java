@@ -2,6 +2,7 @@ package com.wkclz.micro.dag.service;
 
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.dag.bean.entity.DagNodeInstance;
+import com.wkclz.micro.dag.bean.entity.DagInstance;
 import com.wkclz.micro.dag.bean.enums.ExecutionEvent;
 import com.wkclz.micro.dag.cache.DagRedisPublisher;
 import com.wkclz.micro.dag.core.DagExpressionEvaluator;
@@ -14,11 +15,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -33,15 +36,18 @@ class DagEngineServiceTest {
     private DagNodeInstanceMapper nodeMapper;
     private DagInstanceService instanceService;
     private DagProcessVersionService versionService;
+    private DagExecutionLogService logService;
+    private DagRedisPublisher publisher;
+    private DagReadyCalculator readyCalculator;
 
     @BeforeEach
     void setUp() {
         nodeMapper = mock(DagNodeInstanceMapper.class);
         instanceService = mock(DagInstanceService.class);
         versionService = mock(DagProcessVersionService.class);
-        DagExecutionLogService logService = mock(DagExecutionLogService.class);
-        DagRedisPublisher publisher = mock(DagRedisPublisher.class);
-        DagReadyCalculator readyCalculator = new DagReadyCalculator();
+        logService = mock(DagExecutionLogService.class);
+        publisher = mock(DagRedisPublisher.class);
+        readyCalculator = new DagReadyCalculator();
         ReflectionTestUtils.setField(readyCalculator, "evaluator", new DagExpressionEvaluator());
         engine = new DagEngineService();
         ReflectionTestUtils.setField(engine, "instanceService", instanceService);
@@ -158,6 +164,27 @@ class DagEngineServiceTest {
     }
 
     @Test
+    void onFailure_notRunning_ignored() {
+        // 防重投递：非 RUNNING 节点的失败回调直接忽略
+        DagNodeInstance node = node("a", "SUCCESS");
+        when(nodeMapper.selectOneByEntity(any())).thenReturn(node);
+
+        assertDoesNotThrow(() -> engine.onFailure(INSTANCE_CODE, "a", ExecutionEvent.FAIL, "boom", null));
+        Mockito.verify(nodeMapper, Mockito.never()).updateById(any());
+        Mockito.verify(publisher, Mockito.never()).wakeUp();
+    }
+
+    @Test
+    void onInterrupted_notRunning_ignored() {
+        DagNodeInstance node = node("a", "FAILED");
+        when(nodeMapper.selectOneByEntity(any())).thenReturn(node);
+
+        assertDoesNotThrow(() -> engine.onInterrupted(INSTANCE_CODE, "a"));
+        Mockito.verify(nodeMapper, Mockito.never()).updateById(any());
+        Mockito.verify(publisher, Mockito.never()).wakeUp();
+    }
+
+    @Test
     void instanceTerminalStatus_helper() {
         // 直接复用 DagReadyCalculator 已测逻辑，此处仅防回归
         DagReadyCalculator calc = new DagReadyCalculator();
@@ -165,5 +192,169 @@ class DagEngineServiceTest {
         Optional<String> s = calc
             .instanceTerminalStatus(Map.of("a", com.wkclz.micro.dag.bean.enums.NodeStatus.FAILED));
         assertEquals("FAILED", s.get());
+    }
+
+    /** @Resource 字段注入的手工装配（advance 链路所需依赖） */
+    private DagEngineService fullEngine(DagNodeInstance callbackNode, List<DagNodeInstance> nodes,
+                                        com.wkclz.micro.dag.bean.dto.DagDefModel def) {
+        DagEngineService engine = new DagEngineService();
+        ReflectionTestUtils.setField(engine, "instanceService", instanceService);
+        ReflectionTestUtils.setField(engine, "versionService", versionService);
+        ReflectionTestUtils.setField(engine, "logService", logService);
+        ReflectionTestUtils.setField(engine, "readyCalculator", readyCalculator);
+        ReflectionTestUtils.setField(engine, "retryCalculator", new DagRetryCalculator());
+        ReflectionTestUtils.setField(engine, "publisher", publisher);
+        ReflectionTestUtils.setField(engine, "mapper", nodeMapper);
+        DagInstance running = new DagInstance();
+        running.setInstanceCode(INSTANCE_CODE);
+        running.setDagCode("d1");
+        running.setDagVersion(1);
+        running.setStatus("RUNNING");
+        when(instanceService.selectOneByEntity(any())).thenReturn(running);
+        when(nodeMapper.selectOneByEntity(any())).thenReturn(callbackNode);
+        when(nodeMapper.listByInstanceCode(INSTANCE_CODE)).thenReturn(nodes);
+        when(versionService.load("d1", 1)).thenReturn(def);
+        return engine;
+    }
+
+    private DagNodeInstance node(String code, String status) {
+        DagNodeInstance n = new DagNodeInstance();
+        n.setId(1L);
+        n.setInstanceCode(INSTANCE_CODE);
+        n.setNodeCode(code);
+        n.setStatus(status);
+        n.setAttempt(1);
+        return n;
+    }
+
+    /** 最小可用定义：仅节点骨架（advance 内 cascadeSkips/terminal 需遍历 nodes） */
+    private com.wkclz.micro.dag.bean.dto.DagDefModel defOf(String... codes) {
+        com.wkclz.micro.dag.bean.dto.DagDefModel def = new com.wkclz.micro.dag.bean.dto.DagDefModel();
+        java.util.List<com.wkclz.micro.dag.bean.dto.NodeDef> nodes = new java.util.ArrayList<>();
+        for (String code : codes) {
+            com.wkclz.micro.dag.bean.dto.NodeDef n = new com.wkclz.micro.dag.bean.dto.NodeDef();
+            n.setCode(code);
+            nodes.add(n);
+        }
+        def.setNodes(nodes);
+        return def;
+    }
+
+    @Test
+    void onSuccess_fullPath_nodeSuccessAndInstanceTerminal() {
+        // 全成功链路：节点落 SUCCESS → advance 实例终态 SUCCESS → 唤醒调度
+        DagNodeInstance n1 = node("a", "RUNNING");
+        DagEngineService engine = fullEngine(n1, List.of(n1), defOf("a"));
+
+        engine.onSuccess(INSTANCE_CODE, "a", Map.of("rows", 1));
+
+        ArgumentCaptor<DagNodeInstance> cap = ArgumentCaptor.forClass(DagNodeInstance.class);
+        Mockito.verify(nodeMapper).updateById(cap.capture());
+        assertEquals("SUCCESS", cap.getValue().getStatus());
+        assertEquals("{\"rows\":1}", cap.getValue().getOutputJson());
+        Mockito.verify(logService).log(Mockito.eq(INSTANCE_CODE), Mockito.eq("a"), Mockito.eq(1),
+            Mockito.eq(ExecutionEvent.SUCCESS), Mockito.isNull(), Mockito.any());
+        Mockito.verify(instanceService).updateById(any());
+        Mockito.verify(publisher).wakeUp();
+    }
+
+    @Test
+    void onInterrupted_fullPath_manualStopped() {
+        DagNodeInstance n1 = node("a", "RUNNING");
+        DagEngineService engine = fullEngine(n1, List.of(n1), defOf("a"));
+
+        engine.onInterrupted(INSTANCE_CODE, "a");
+
+        ArgumentCaptor<DagNodeInstance> cap = ArgumentCaptor.forClass(DagNodeInstance.class);
+        Mockito.verify(nodeMapper).updateById(cap.capture());
+        assertEquals("MANUAL_STOPPED", cap.getValue().getStatus());
+        assertEquals("人工中断", cap.getValue().getStopReason());
+        Mockito.verify(logService).log(Mockito.eq(INSTANCE_CODE), Mockito.eq("a"), Mockito.eq(1),
+            Mockito.eq(ExecutionEvent.INTERRUPT), Mockito.isNull(), Mockito.any());
+    }
+
+    @Test
+    void onFailure_nullAttempt_defaultsToOneAndRetrying() {
+        DagNodeInstance n1 = node("a", "RUNNING");
+        n1.setAttempt(null);
+        n1.setMaxRetry(1);
+        n1.setBackoff("FIXED");
+        DagEngineService engine = fullEngine(n1, List.of(n1), defOf("a"));
+
+        engine.onFailure(INSTANCE_CODE, "a", ExecutionEvent.FAIL, "boom", null);
+
+        ArgumentCaptor<DagNodeInstance> cap = ArgumentCaptor.forClass(DagNodeInstance.class);
+        Mockito.verify(nodeMapper).updateById(cap.capture());
+        assertEquals("RETRYING", cap.getValue().getStatus());
+        // attempt 回调入参为 null：按 1 计算（不回填实体，实体 attempt 由调度领取时维护）
+        assertNotNull(cap.getValue().getNextRetryTime());
+        Mockito.verify(logService).log(Mockito.eq(INSTANCE_CODE), Mockito.eq("a"), Mockito.eq(1),
+            Mockito.eq(ExecutionEvent.RETRY_SCHEDULED), Mockito.any(), Mockito.any());
+    }
+
+    @Test
+    void onFailure_overlongError_truncatedToLimit() {
+        DagNodeInstance n1 = node("a", "RUNNING");
+        n1.setAttempt(1);
+        n1.setMaxRetry(0);
+        n1.setBackoff("FIXED");
+        DagEngineService engine = fullEngine(n1, List.of(n1), defOf("a"));
+
+        engine.onFailure(INSTANCE_CODE, "a", ExecutionEvent.FAIL, "x".repeat(1500), null);
+
+        ArgumentCaptor<DagNodeInstance> cap = ArgumentCaptor.forClass(DagNodeInstance.class);
+        Mockito.verify(nodeMapper).updateById(cap.capture());
+        assertEquals(1000, cap.getValue().getErrorMsg().length());
+    }
+
+    @Test
+    void advance_cascadeSkips_updatesNodesAndLogsSkip() {
+        // a SUCCESS、条件边 a->c 求值 false → c 级联 SKIPPED，b 普通边等待保持 PENDING
+        DagNodeInstance a = node("a", "SUCCESS");
+        DagNodeInstance b = node("b", "PENDING");
+        DagNodeInstance c = node("c", "PENDING");
+        com.wkclz.micro.dag.bean.dto.DagDefModel def = new com.wkclz.micro.dag.bean.dto.DagDefModel();
+        com.wkclz.micro.dag.bean.dto.NodeDef na = new com.wkclz.micro.dag.bean.dto.NodeDef();
+        na.setCode("a");
+        com.wkclz.micro.dag.bean.dto.NodeDef nb = new com.wkclz.micro.dag.bean.dto.NodeDef();
+        nb.setCode("b");
+        com.wkclz.micro.dag.bean.dto.NodeDef nc = new com.wkclz.micro.dag.bean.dto.NodeDef();
+        nc.setCode("c");
+        com.wkclz.micro.dag.bean.dto.EdgeDef ab = new com.wkclz.micro.dag.bean.dto.EdgeDef();
+        ab.setFromCode("a");
+        ab.setToCode("b");
+        com.wkclz.micro.dag.bean.dto.EdgeDef ac = new com.wkclz.micro.dag.bean.dto.EdgeDef();
+        ac.setFromCode("a");
+        ac.setToCode("c");
+        ac.setType("CONDITION");
+        ac.setWhenExpr("${ctx.t} == 'x'");
+        def.setNodes(List.of(na, nb, nc));
+        def.setEdges(List.of(ab, ac));
+        DagEngineService engine = fullEngine(node("a", "SUCCESS"), List.of(a, b, c), def);
+
+        engine.advance(INSTANCE_CODE);
+
+        ArgumentCaptor<DagNodeInstance> cap = ArgumentCaptor.forClass(DagNodeInstance.class);
+        Mockito.verify(nodeMapper).updateById(cap.capture());
+        assertEquals("SKIPPED", cap.getValue().getStatus());
+        assertEquals(DagEngineService.CASCADE_SKIP_REASON, cap.getValue().getSkipReason());
+        Mockito.verify(logService).log(Mockito.eq(INSTANCE_CODE), Mockito.eq("c"), Mockito.eq(1),
+            Mockito.eq(ExecutionEvent.SKIP), Mockito.isNull(), Mockito.isNull());
+        // 无失败在途：实例未终态，仅唤醒调度
+        Mockito.verify(instanceService, Mockito.never()).updateById(any());
+        Mockito.verify(publisher).wakeUp();
+    }
+
+    @Test
+    void advance_instanceNotRunning_skips() {
+        DagInstance stopped = new DagInstance();
+        stopped.setInstanceCode(INSTANCE_CODE);
+        stopped.setStatus("STOPPED");
+        when(instanceService.selectOneByEntity(any())).thenReturn(stopped);
+
+        engine.advance(INSTANCE_CODE);
+
+        Mockito.verify(nodeMapper, Mockito.never()).listByInstanceCode(any());
+        Mockito.verify(publisher, Mockito.never()).wakeUp();
     }
 }

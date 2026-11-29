@@ -166,6 +166,121 @@ class DagTriggerSchedulerTest {
         verify(dagInstanceService, never()).launch(any());
     }
 
+    // ---------- init / tick 入口 / 容错分支 ----------
+
+    @Test
+    void init_logs() {
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> scheduler.init());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void tick_redisLockMissing_skips() {
+        // 无 Redis 环境：RedisLock 缺失，本轮触发跳过不崩
+        when(redisLockProvider.getIfAvailable()).thenReturn(null);
+
+        scheduler.tick();
+
+        verify(versionService, never()).selectByEntity(any());
+        verify(dagInstanceService, never()).launch(any());
+    }
+
+    @Test
+    void tick_normalChannel_scans() {
+        // tick 正常路径：trigger 开启 + RedisLock 存在 → 进入 scan
+        when(versionService.selectByEntity(any())).thenReturn(List.of(meta("d1", 1)));
+        when(versionService.load("d1", 1)).thenReturn(timerDef("d1", 1, "* * * * * *"));
+
+        scheduler.tick();
+
+        verify(versionService).load("d1", 1);
+    }
+
+    @Test
+    void scan_lockTryThrows_caughtAndNoLaunch() {
+        // 两轮扫描：第一轮建状态，第二轮到期触发 → tryLock 异常被 scan 捕获记日志，不外抛
+        when(versionService.selectByEntity(any())).thenReturn(List.of(meta("d1", 1)));
+        when(versionService.load("d1", 1)).thenReturn(timerDef("d1", 1, "* * * * * *"));
+        when(redisLock.tryLock(anyString(), anyLong(), any())).thenThrow(new RuntimeException("redis down"));
+
+        LocalDateTime t0 = LocalDateTime.now().withNano(0);
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> {
+            scheduler.scan(t0, redisLock);
+            scheduler.scan(t0.plusSeconds(2), redisLock);
+        });
+
+        verify(dagInstanceService, never()).launch(any());
+    }
+
+    @Test
+    void scan_defLoadThrows_skipsDefinition() {
+        // 定义加载失败：重建状态失败仅记日志，不触发 launch
+        when(versionService.selectByEntity(any())).thenReturn(List.of(meta("d1", 1)));
+        when(versionService.load("d1", 1)).thenThrow(new IllegalStateException("boom"));
+
+        LocalDateTime t0 = LocalDateTime.now().withNano(0);
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> scheduler.scan(t0, redisLock));
+
+        verify(dagInstanceService, never()).launch(any());
+    }
+
+    @Test
+    void scan_timerWithoutCron_noLaunch() {
+        // TIMER 触发缺少 cron：记日志跳过该节点，定义无可用 TIMER → 占位状态
+        when(versionService.selectByEntity(any())).thenReturn(List.of(meta("d1", 1)));
+        NodeDef start = new NodeDef();
+        start.setCode("start");
+        start.setNodeType(NodeType.START.getCode());
+        start.setParams(Map.of("triggerType", "TIMER"));
+        DagDefModel def = new DagDefModel();
+        def.setDagCode("d1");
+        def.setDagVersion(1);
+        def.setNodes(List.of(start));
+        when(versionService.load("d1", 1)).thenReturn(def);
+
+        LocalDateTime t0 = LocalDateTime.now().withNano(0);
+        scheduler.scan(t0, redisLock);
+        scheduler.scan(t0.plusSeconds(2), redisLock);
+
+        verify(dagInstanceService, never()).launch(any());
+    }
+
+    @Test
+    void scan_illegalCron_noLaunch() {
+        // cron 非法：IllegalArgumentException 被捕获记日志，不触发 launch
+        when(versionService.selectByEntity(any())).thenReturn(List.of(meta("d1", 1)));
+        NodeDef start = new NodeDef();
+        start.setCode("start");
+        start.setNodeType(NodeType.START.getCode());
+        start.setParams(Map.of("triggerType", "TIMER", "cron", "not a cron"));
+        DagDefModel def = new DagDefModel();
+        def.setDagCode("d1");
+        def.setDagVersion(1);
+        def.setNodes(List.of(start));
+        when(versionService.load("d1", 1)).thenReturn(def);
+
+        LocalDateTime t0 = LocalDateTime.now().withNano(0);
+        scheduler.scan(t0, redisLock);
+        scheduler.scan(t0.plusSeconds(2), redisLock);
+
+        verify(dagInstanceService, never()).launch(any());
+    }
+
+    @Test
+    void scan_launchOtherValidationException_loggedNotThrown() {
+        // launch 抛出非"traceCode 已存在"的校验异常：记 error 不外抛
+        when(versionService.selectByEntity(any())).thenReturn(List.of(meta("d1", 1)));
+        when(versionService.load("d1", 1)).thenReturn(timerDef("d1", 1, "* * * * * *"));
+        when(dagInstanceService.launch(any())).thenThrow(ValidationException.of("参数错误"));
+
+        LocalDateTime t0 = LocalDateTime.now().withNano(0);
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> {
+            scheduler.scan(t0, redisLock);
+            scheduler.scan(t0.plusSeconds(2), redisLock);
+        });
+        verify(dagInstanceService).launch(any());
+    }
+
     private DagProcessVersion meta(String dagCode, int version) {
         DagProcessVersion d = new DagProcessVersion();
         d.setDagCode(dagCode);

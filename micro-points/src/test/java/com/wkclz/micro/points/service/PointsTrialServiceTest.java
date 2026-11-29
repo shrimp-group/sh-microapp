@@ -1,9 +1,11 @@
 package com.wkclz.micro.points.service;
 
 import com.wkclz.core.exception.ValidationException;
+import com.wkclz.core.identity.IdentityContext;
 import com.wkclz.micro.points.bean.entity.PointsWallet;
 import com.wkclz.micro.points.bean.req.PointsTrialReq;
 import com.wkclz.micro.points.bean.resp.PointsTrialResp;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -15,6 +17,7 @@ import java.math.BigDecimal;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -111,6 +114,51 @@ class PointsTrialServiceTest {
         // 用例 5 加固：paymentAmount <= 0 抛校验异常
         ValidationException ex = assertThrows(ValidationException.class, () -> trialService.trial(req("0")));
         assertEquals("paymentAmount 必须大于 0", ex.getMessage());
+    }
+
+    @AfterEach
+    void clearIdentityContext() {
+        IdentityContext.clear();
+    }
+
+    @Test
+    void shouldRejectBlankUserCode() {
+        // 用例 6 userCode 为空/空白抛校验异常
+        PointsTrialReq nullUserCode = req("10.00");
+        nullUserCode.setUserCode(null);
+        ValidationException ex = assertThrows(ValidationException.class, () -> trialService.trial(nullUserCode));
+        assertEquals("userCode 不能为空", ex.getMessage());
+
+        PointsTrialReq blankUserCode = req("10.00");
+        blankUserCode.setUserCode(" ");
+        ValidationException ex2 = assertThrows(ValidationException.class, () -> trialService.trial(blankUserCode));
+        assertEquals("userCode 不能为空", ex2.getMessage());
+    }
+
+    @Test
+    void shouldFallbackTenantCodeFromIdentityContext() {
+        // 用例 7 入参 tenantCode 为空时从登录态获取
+        IdentityContext.setTenantCode("T001");
+        when(walletService.getOrCreateWallet(anyString(), anyString())).thenReturn(wallet("10.00"));
+
+        PointsTrialReq noTenant = req("10.00");
+        noTenant.setTenantCode(null);
+        trialService.trial(noTenant);
+
+        verify(walletService).getOrCreateWallet("T001", "U001");
+    }
+
+    @Test
+    void shouldTreatNullAvailablePointsAsZero() {
+        // 用例 8 钱包可用积分为 null 时按 0 处理：部分抵扣 deductAmount=0
+        PointsWallet emptyWallet = wallet("0");
+        emptyWallet.setAvailablePoints(null);
+        when(walletService.getOrCreateWallet(anyString(), anyString())).thenReturn(emptyWallet);
+
+        PointsTrialResp resp = trialService.trial(req("10.00"));
+
+        assertEquals(0, resp.getDeductAmount().compareTo(BigDecimal.ZERO));
+        assertEquals(0, resp.getRequiredPoints().compareTo(BigDecimal.ZERO));
     }
 
 }

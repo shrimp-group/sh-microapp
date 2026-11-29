@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -189,5 +190,124 @@ class DdlParseUtilTest {
         TableStructure ts = DdlParseUtil.parseTable(ddl);
         assertEquals("utf8mb4", ts.getCharset());
         assertEquals("utf8mb4_general_ci", ts.getCollate());
+    }
+
+    // ===== 以下为分支覆盖补齐：解析防御分支与引号边界 =====
+
+    @Test
+    void shouldParseNullCharsetCollateAndUnknownColumnOptions() {
+        String ddl = """
+                CREATE TABLE `t_opt` (
+                  `a` int NULL COMMENT '可空',
+                  `b` varchar(10) CHARSET utf8,
+                  `c` varchar(10) COLLATE utf8_bin,
+                  `d` int STORAGE DISK,
+                  `e` int DEFAULT (1+2)
+                );
+                """;
+        TableStructure ts = DdlParseUtil.parseTable(ddl);
+        assertEquals(Boolean.TRUE, ts.getColumn("a").getNullable());
+        assertEquals("utf8", ts.getColumn("b").getColumnCharset());
+        assertEquals("utf8_bin", ts.getColumn("c").getColumnCollate());
+        assertEquals("1+2", ts.getColumn("e").getDefaultValue());
+        assertEquals(5, ts.getColumns().size());
+    }
+
+    @Test
+    void shouldThrowOnUnbalancedParenAndIncompleteColumn() {
+        assertThrows(Exception.class, () -> DdlParseUtil.parseTable("CREATE TABLE t"));
+        assertThrows(Exception.class, () -> DdlParseUtil.parseTable("CREATE TABLE t (`id` int"));
+        assertThrows(Exception.class, () -> DdlParseUtil.parseTable("CREATE TABLE t (`id int)"));
+        assertThrows(Exception.class, () -> DdlParseUtil.parseTable("CREATE TABLE t (123)"));
+        assertThrows(Exception.class, () -> DdlParseUtil.parseTable("CREATE TABLE t (`b` int DEFAULT (1+2)"));
+        assertThrows(Exception.class, () -> DdlParseUtil.parseTable("CREATE TABLE(`a` int)"));
+        assertThrows(Exception.class, () -> DdlParseUtil.parseTable("CREATE TABLE t (`a` int, KEY `idx_x`)"));
+    }
+
+    @Test
+    void shouldThrowOnUnbalancedTypeParen() {
+        assertThrows(Exception.class, () -> DdlParseUtil.typeEnd("decimal(10"));
+    }
+
+    @Test
+    void shouldStopColumnOptionsOnBareTrailingKeyword() {
+        // 关键字后无值：取到空 token 即终止选项解析，不产生死循环
+        TableStructure ts = DdlParseUtil.parseTable("CREATE TABLE t (`a` int CHARSET)");
+        assertEquals(1, ts.getColumns().size());
+        assertEquals("", ts.getColumn("a").getColumnCharset());
+    }
+
+    @Test
+    void shouldStopTableOptionsOnUnicodeWhitespaceTail() {
+        // trim 不裁剪 U+2028，选项解析需按空白兜底终止
+        assertEquals("InnoDB", DdlParseUtil.parseTable("CREATE TABLE t (`a` int) ENGINE=InnoDB\u2028").getEngine());
+    }
+
+    @Test
+    void shouldIgnoreConstraintAndEmptyBodyPart() {
+        String ddl = "CREATE TABLE t (`a` int,, CONSTRAINT `fk` FOREIGN KEY (`a`) REFERENCES o (`a`))";
+        TableStructure ts = DdlParseUtil.parseTable(ddl);
+        assertEquals(1, ts.getColumns().size());
+        assertEquals(0, ts.getIndexes().size());
+    }
+
+    @Test
+    void shouldParseStatementWithoutTrailingSemicolonAndDoubleQuotedStrings() {
+        String ddl = "CREATE TABLE `t_dq` (`a` varchar(10) DEFAULT 'x''y', "
+            + "`b` varchar(10) DEFAULT \"a\\\"b;c -- x # y /* z */\")";
+        Map<String, TableStructure> result = DdlParseUtil.parse(ddl);
+        assertEquals(1, result.size());
+        assertEquals("x'y", result.get("t_dq").getColumn("a").getDefaultValue());
+        assertEquals("t_dq", result.get("t_dq").getTableName());
+    }
+
+    @Test
+    void shouldStopTableOptionsOnBoundaryInputs() {
+        assertEquals("InnoDB", DdlParseUtil.parseTable("CREATE TABLE t (`a` int) ENGINE=InnoDB ").getEngine());
+        assertNull(DdlParseUtil.parseTable("CREATE TABLE t (`a` int) InnoDB").getEngine());
+        assertNull(DdlParseUtil.parseTable("CREATE TABLE t (`a` int) ENGINE=").getEngine());
+        assertNull(DdlParseUtil.parseTable("CREATE TABLE t (`a` int) FOO=bar").getEngine());
+    }
+
+    @Test
+    void shouldPreserveCommentMarkersInsideDoubleQuotes() {
+        String text = "CREATE TABLE t (`a` varchar(10) DEFAULT \"x -- y # z /* w */\")";
+        String stripped = DdlParseUtil.stripComments(text);
+        assertTrue(stripped.contains("x -- y # z /* w */"));
+        assertTrue(DdlParseUtil.stripComments("a -- comment\nb").contains("\n"));
+        assertTrue(DdlParseUtil.stripComments("a # comment\nb").contains("\n"));
+        assertFalse(DdlParseUtil.stripComments("a /* block */ b").contains("block"));
+    }
+
+    @Test
+    void shouldSplitStatementsAndTopLevelRespectingQuotes() {
+        assertEquals(1, DdlParseUtil.splitStatements("INSERT INTO t VALUES ('a;b', \"c;d\")").size());
+        assertEquals(3, DdlParseUtil.splitStatements("a;'x';b").size());
+        assertEquals(1, DdlParseUtil.splitTopLevel("`a` varchar(10) DEFAULT \"x,y\"").size());
+        assertEquals(2, DdlParseUtil.splitTopLevel("a,b").size());
+    }
+
+    @Test
+    void shouldFindMatchingParenAndHandleQuoteBoundary() {
+        assertEquals(4, DdlParseUtil.findMatchingParen("(a,b)", 0));
+        assertEquals(-1, DdlParseUtil.findMatchingParen("abc", 0));
+        String doubleQuoted = "(\"a)b\")";
+        assertEquals(doubleQuoted.length() - 1, DdlParseUtil.findMatchingParen(doubleQuoted, 0));
+        String singleQuoted = "(')')";
+        assertEquals(singleQuoted.length() - 1, DdlParseUtil.findMatchingParen(singleQuoted, 0));
+    }
+
+    @Test
+    void shouldExtractValueTokenAndNormalize() {
+        String[] kv = DdlParseUtil.extractValueToken("(1+2) rest");
+        assertEquals("1+2", kv[0]);
+        assertEquals("rest", kv[1]);
+        assertThrows(Exception.class, () -> DdlParseUtil.extractValueToken("(1+2"));
+        assertNull(DdlParseUtil.normalizeDefaultValue("null"));
+        assertNull(DdlParseUtil.unescapeSql(null));
+        assertEquals("a'b", DdlParseUtil.unescapeSql("a''b"));
+        assertEquals(-1, DdlParseUtil.indexOfWhitespace("abc", 0));
+        assertTrue(DdlParseUtil.abbreviate("x".repeat(80)).endsWith("..."));
+        assertEquals("short", DdlParseUtil.abbreviate("short"));
     }
 }

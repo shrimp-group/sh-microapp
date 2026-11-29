@@ -25,6 +25,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -451,5 +452,90 @@ class DagWorkerExecutorTest {
             }
         }
         assertFalse(executor.isRunningHere(INSTANCE_CODE, NODE_CODE));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void markInterrupted() {
+        java.util.concurrent.ConcurrentHashMap<String, Boolean> flags =
+            (java.util.concurrent.ConcurrentHashMap<String, Boolean>)
+                ReflectionTestUtils.getField(executor, "interruptedFlags");
+        flags.put(com.wkclz.micro.dag.helper.DagKeys.instanceNodeKey(INSTANCE_CODE, NODE_CODE), true);
+    }
+
+    @Test
+    void getWorkerId_returnsRuntimeWorkerId() {
+        assertNotNull(executor.getWorkerId());
+        assertTrue(executor.getWorkerId().length() > 0);
+    }
+
+    @Test
+    void supervise_successButInterruptFlag_onInterruptedDispatched() {
+        // 成功返回但已置中断标记：优先按中断派发（结果丢弃）
+        markInterrupted();
+
+        ReflectionTestUtils.invokeMethod(executor, "supervise", node(null, 0),
+            java.util.concurrent.CompletableFuture.completedFuture(NodeResult.ok()));
+
+        verify(engine).onInterrupted(INSTANCE_CODE, NODE_CODE);
+        verify(engine, never()).onSuccess(anyString(), anyString(), any());
+        assertFalse(executor.isRunningHere(INSTANCE_CODE, NODE_CODE));
+    }
+
+    @Test
+    void supervise_cancelledWithoutInterruptFlag_logsErrorOnly() {
+        // 任务被取消但无中断标记：仅记 error，不误派发中断回调
+        java.util.concurrent.CompletableFuture<NodeResult> cancelled = new java.util.concurrent.CompletableFuture<>();
+        cancelled.cancel(true);
+
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() ->
+            ReflectionTestUtils.invokeMethod(executor, "supervise", node(null, 0), cancelled));
+
+        verify(engine, never()).onInterrupted(anyString(), anyString());
+        verify(engine, never()).onSuccess(anyString(), anyString(), any());
+    }
+
+    @Test
+    void supervise_threadInterrupted_onInterruptedDispatched() throws Exception {
+        // supervise 等待线程被中断：InterruptedException 捕获 → 派发中断回调
+        java.util.concurrent.CompletableFuture<NodeResult> pending = new java.util.concurrent.CompletableFuture<>();
+        Thread supervisor = new Thread(() ->
+            ReflectionTestUtils.invokeMethod(executor, "supervise", node(null, 0), pending));
+        supervisor.start();
+        Thread.sleep(200);
+        supervisor.interrupt();
+        supervisor.join(2000);
+
+        verify(engine, timeout(VERIFY_TIMEOUT_MS)).onInterrupted(INSTANCE_CODE, NODE_CODE);
+    }
+
+    @Test
+    void supervise_executionExceptionInterruptedCause_onInterruptedDispatched() {
+        // ExecutionException cause 为 InterruptedException（协作式中断包装路径）：按中断派发
+        java.util.concurrent.CompletableFuture<NodeResult> failed = new java.util.concurrent.CompletableFuture<>();
+        failed.completeExceptionally(new InterruptedException("cooperative"));
+
+        ReflectionTestUtils.invokeMethod(executor, "supervise", node(null, 0), failed);
+
+        verify(engine).onInterrupted(INSTANCE_CODE, NODE_CODE);
+        verify(engine, never()).onFailure(anyString(), anyString(), any(), anyString(), any());
+    }
+
+    @Test
+    void leaseRenewal_renewThrows_warnsOnlyAndTaskCompletes() throws Exception {
+        // 单次续期失败仅告警：不中断执行，任务照常完成
+        DagProperties properties = new DagProperties();
+        properties.getLease().setFixedMs(90);
+        executor = buildExecutor(properties);
+        Mockito.doThrow(new RuntimeException("renew fail"))
+            .when(nodeMapper).renewLease(any(NodeInstanceLeaseDto.class));
+        when(handler.execute(any())).thenAnswer(inv -> {
+            Thread.sleep(200);
+            return NodeResult.ok();
+        });
+
+        executor.submit(node(null, 0), instance());
+
+        verify(engine, timeout(VERIFY_TIMEOUT_MS)).onSuccess(eq(INSTANCE_CODE), eq(NODE_CODE), any());
+        awaitRemoved();
     }
 }

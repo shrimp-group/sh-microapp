@@ -7,6 +7,7 @@ import com.wkclz.micro.dag.bean.dto.DagDefModel;
 import com.wkclz.micro.dag.bean.dto.EdgeDef;
 import com.wkclz.micro.dag.bean.dto.NodeDef;
 import com.wkclz.micro.dag.bean.entity.DagProcessVersion;
+import com.wkclz.micro.dag.bean.entity.DagExecutionLog;
 import com.wkclz.micro.dag.bean.entity.DagInstance;
 import com.wkclz.micro.dag.bean.entity.DagNodeInstance;
 import com.wkclz.micro.dag.bean.enums.NodeType;
@@ -328,5 +329,130 @@ class DagInstanceServiceTest {
     void detail_notExist_throws() {
         when(mapper.selectOneByEntity(any())).thenReturn(null);
         assertThrows(ValidationException.class, () -> service.detail("INST404"));
+    }
+
+    // ---------- launch 校验与参数快照 ----------
+
+    @Test
+    void launch_blankDagCode_throws() {
+        LaunchReq req = new LaunchReq();
+        req.setDagCode(" ");
+        ValidationException e = assertThrows(ValidationException.class, () -> service.launch(req));
+        assertEquals("dagCode 不能为空", e.getMessage());
+    }
+
+    @Test
+    void launch_definitionWithoutNodes_throws() {
+        when(mapper.selectCountByEntity(any())).thenReturn(0L);
+        DagDefModel empty = new DagDefModel();
+        empty.setDagCode("d1");
+        empty.setDagVersion(3);
+        empty.setNodes(List.of());
+        when(versionService.load("d1", 3)).thenReturn(empty);
+
+        ValidationException e = assertThrows(ValidationException.class, () -> service.launch(launchReq()));
+        assertEquals("定义无节点: d1", e.getMessage());
+    }
+
+    @Test
+    void launch_nodeParams_mergedIntoInputParams() {
+        when(mapper.selectCountByEntity(any())).thenReturn(0L);
+        // 节点定义携带 params 快照：与实例参数合并，实例参数可覆盖节点参数
+        NodeDef a = new NodeDef();
+        a.setCode("a");
+        a.setName("a");
+        a.setHandler("h1");
+        a.setParams(new java.util.HashMap<>(Map.of("k", "node", "only", "node")));
+        NodeDef bDef = new NodeDef();
+        bDef.setCode("b");
+        bDef.setName("b");
+        bDef.setHandler("h1");
+        DagDefModel def = defModel();
+        def.setNodes(List.of(a, bDef));
+        when(versionService.load("d1", 3)).thenReturn(def);
+        LaunchReq req = launchReq();
+        req.setParams(Map.of("k", "instance"));
+
+        service.launch(req);
+
+        ArgumentCaptor<List<DagNodeInstance>> nodeCap = ArgumentCaptor.captor();
+        verify(nodeInstanceMapper).insertBatch(nodeCap.capture());
+        Map<String, Object> input = parseMap(nodeCap.getValue().get(0).getInputParamsJson());
+        assertEquals("instance", input.get("k"));
+        assertEquals("node", input.get("only"));
+    }
+
+    // ---------- 实例详情：最后一次执行耗时 ----------
+
+    @Test
+    void detail_lastCostMs_computedFromLogs() {
+        // a: CLAIM→SUCCESS 结算耗时；b: RUNNING 未结 CLAIM 持续计时；c: attempt null 跳过；d: 未领取跳过
+        DagInstance inst = new DagInstance();
+        inst.setInstanceCode("INST001");
+        inst.setDagCode("d1");
+        inst.setDagVersion(3);
+        inst.setStatus("RUNNING");
+        when(mapper.selectOneByEntity(any())).thenReturn(inst);
+
+        DagDefModel def = new DagDefModel();
+        NodeDef na = new NodeDef();
+        na.setCode("a");
+        NodeDef nb = new NodeDef();
+        nb.setCode("b");
+        NodeDef nc = new NodeDef();
+        nc.setCode("c");
+        NodeDef nd = new NodeDef();
+        nd.setCode("d");
+        def.setNodes(List.of(na, nb, nc, nd));
+        def.setEdges(List.of());
+        when(versionService.load("d1", 3)).thenReturn(def);
+
+        java.time.LocalDateTime base = java.time.LocalDateTime.now();
+        DagNodeInstance a = nodeInstance("a", "SUCCESS", 1);
+        DagNodeInstance b = nodeInstance("b", "RUNNING", 2);
+        DagNodeInstance c = nodeInstance("c", "RUNNING", null);
+        DagNodeInstance d = nodeInstance("d", "PENDING", 5);
+        when(nodeInstanceMapper.listByInstanceCode("INST001")).thenReturn(List.of(a, b, c, d));
+
+        DagExecutionLog nullNode = log(null, 1, "CLAIM", base);
+        DagExecutionLog nullAttempt = log("a", null, "CLAIM", base);
+        DagExecutionLog nullTime = log("a", 1, "FAIL", null);
+        DagExecutionLog aClaim = log("a", 1, "CLAIM", base.minusNanos(100_000_000L));
+        DagExecutionLog aSuccess = log("a", 1, "SUCCESS", base);
+        DagExecutionLog bClaim = log("b", 2, "CLAIM", base.minusSeconds(1));
+        DagExecutionLog ghostTerminal = log("a", 9, "FAIL", base);
+        DagExecutionLog otherAttemptClaim = log("b", 7, "CLAIM", base);
+        when(executionLogService.listByInstance("INST001"))
+            .thenReturn(List.of(nullNode, nullAttempt, nullTime, aClaim, aSuccess, bClaim, ghostTerminal, otherAttemptClaim));
+
+        InstanceDagViewResp view = service.detail("INST001");
+
+        java.util.Map<String, Long> costByNode = new java.util.HashMap<>();
+        view.getNodes().forEach(n -> costByNode.put(n.getNodeCode(), n.getLastCostMs()));
+        assertTrue(costByNode.get("a") >= 100);
+        assertTrue(costByNode.get("a") < 5000);
+        assertTrue(costByNode.get("b") >= 1000);
+        // c attempt null、d 无 CLAIM 记录：不计耗时
+        assertTrue(costByNode.get("c") == null);
+        assertTrue(costByNode.get("d") == null);
+    }
+
+    private DagNodeInstance nodeInstance(String code, String status, Integer attempt) {
+        DagNodeInstance n = new DagNodeInstance();
+        n.setInstanceCode("INST001");
+        n.setNodeCode(code);
+        n.setStatus(status);
+        n.setAttempt(attempt);
+        return n;
+    }
+
+    private DagExecutionLog log(String nodeCode, Integer attempt, String event, java.time.LocalDateTime time) {
+        DagExecutionLog l = new DagExecutionLog();
+        l.setInstanceCode("INST001");
+        l.setNodeCode(nodeCode);
+        l.setAttempt(attempt);
+        l.setEvent(event);
+        l.setCreateTime(time);
+        return l;
     }
 }

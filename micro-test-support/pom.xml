@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xmlns="http://maven.apache.org/POM/4.0.0"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.wkclz.microapp</groupId>
+        <artifactId>sh-microapp</artifactId>
+        <version>${revision}</version>
+    </parent>
+    <artifactId>micro-test-support</artifactId>
+    <packaging>jar</packaging>
+    <description>测试基础设施：实体/Dto copy 通用反射覆盖与测试工具，供各模块 test scope 依赖</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.wkclz.framework</groupId>
+            <artifactId>sh-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+        </dependency>
+    </dependencies>
+</project>

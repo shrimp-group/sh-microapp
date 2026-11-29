@@ -8,6 +8,7 @@ import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.dto.DagDefModel;
 import com.wkclz.micro.dag.bean.dto.EdgeDef;
 import com.wkclz.micro.dag.bean.dto.NodeDef;
+import com.wkclz.micro.dag.bean.dto.NodeParamDef;
 import com.wkclz.micro.dag.bean.enums.NodeType;
 import com.wkclz.micro.dag.bean.enums.SystemHandler;
 import com.wkclz.micro.dag.handler.system.SystemStartHandler;
@@ -217,6 +218,20 @@ class DagValidatorTest {
         List<String> errors = validator.validate(def, registry("h-a"));
         assertEquals(1, errors.size());
         assertTrue(errors.get(0).contains("ghost"));
+    }
+
+    @Test
+    void shouldDetectDanglingToSideDependency() {
+        // to 端悬空：Kahn 环检测阶段同样跳过该边（与 from 端悬空分别命中不同跳转路径）
+        DagDefModel def = new DagDefModel();
+        def.setDagCode("d1");
+        def.setDagVersion(1);
+        def.setNodes(List.of(specialNode("start", NodeType.START.getCode()), node("a"),
+            specialNode("end", NodeType.END.getCode())));
+        def.setEdges(List.of(edge("start", "ghost"), edge("start", "a"), edge("a", "end")));
+        List<String> errors = validator.validate(def, registry("h-a"));
+        assertEquals(1, errors.size());
+        assertTrue(errors.get(0).contains("start -> ghost"));
     }
 
     @Test
@@ -637,5 +652,84 @@ class DagValidatorTest {
         def.setEdges(List.of(edge("start", "t"), edge("t", "end")));
         List<String> errors = validator.validate(def, systemRegistry());
         assertTrue(errors.isEmpty());
+    }
+
+    // ===== 防御分支与正向类型校验 =====
+
+    @Test
+    void shouldRejectNullDefAndEmptyNodes() {
+        assertEquals(List.of("节点列表不能为空"), validator.validate(null, registry()));
+        assertEquals(List.of("节点列表不能为空"), validator.validate(new DagDefModel(), registry()));
+    }
+
+    @Test
+    void shouldRejectBlankNodeCode() {
+        DagDefModel def = new DagDefModel();
+        def.setDagCode("d1");
+        def.setDagVersion(1);
+        NodeDef blank = node("");
+        def.setNodes(List.of(blank));
+        List<String> errors = validator.validate(def, registry("h-"));
+        assertEquals(1, errors.size());
+        assertTrue(errors.get(0).contains("节点编码不能为空"));
+    }
+
+    @Test
+    void shouldIgnoreFallbackCronCheckForManualTrigger() {
+        // START 免 handler 且 triggerType=MANUAL：不做 TIMER cron 兜底校验
+        DagDefModel def = new DagDefModel();
+        def.setDagCode("d1");
+        def.setDagVersion(1);
+        NodeDef start = specialNode("start", NodeType.START.getCode());
+        start.setParams(Map.of("triggerType", "MANUAL"));
+        def.setNodes(List.of(start, node("a"), specialNode("end", NodeType.END.getCode())));
+        def.setEdges(List.of(edge("start", "a"), edge("a", "end")));
+        assertTrue(validator.validate(def, registry("h-a")).isEmpty());
+    }
+
+    @Test
+    void shouldPassValidCronAndDatetimeViaSchema() {
+        // schema 正向校验：CRON 合法值 / DATETIME 合法值通过
+        DagDefModel def = new DagDefModel();
+        def.setDagCode("d1");
+        def.setDagVersion(1);
+        NodeDef start = specialNode("start", NodeType.START.getCode());
+        start.setHandler(SystemHandler.START.getCode());
+        start.setParams(Map.of("triggerType", "TIMER", "cron", "0 0 2 * * *"));
+        NodeDef t = node("t");
+        t.setHandler(SystemHandler.TIMER.getCode());
+        t.setParams(Map.of("delayUntil", "2026-12-31T00:00:00"));
+        def.setNodes(List.of(start, t, specialNode("end", NodeType.END.getCode())));
+        def.setEdges(List.of(edge("start", "t"), edge("t", "end")));
+        assertTrue(validator.validate(def, systemRegistry()).isEmpty());
+    }
+
+    @Test
+    void shouldPassTextAndBooleanParamsWithoutStrictCheck() {
+        // TEXT/BOOLEAN/JSON 类型不做强校验（default 分支）
+        NodeHandlerRegistry registry = new NodeHandlerRegistry();
+        NodeHandler textHandler = new NodeHandler() {
+            @Override
+            public String nodeCode() { return "h-text"; }
+            @Override
+            public NodeResult execute(NodeContext ctx) { return NodeResult.ok(); }
+            @Override
+            public List<NodeParamDef> paramSchema() {
+                return List.of(NodeParamDef.of("memo", "备注", com.wkclz.micro.dag.bean.enums.NodeParamType.TEXT));
+            }
+        };
+        ReflectionTestUtils.setField(registry, "handlerList", List.of(textHandler));
+        registry.init();
+
+        DagDefModel def = new DagDefModel();
+        def.setDagCode("d1");
+        def.setDagVersion(1);
+        NodeDef a = node("a");
+        a.setHandler("h-text");
+        a.setParams(Map.of("memo", "任意内容"));
+        def.setNodes(List.of(specialNode("start", NodeType.START.getCode()), a,
+            specialNode("end", NodeType.END.getCode())));
+        def.setEdges(List.of(edge("start", "a"), edge("a", "end")));
+        assertTrue(validator.validate(def, registry).isEmpty());
     }
 }

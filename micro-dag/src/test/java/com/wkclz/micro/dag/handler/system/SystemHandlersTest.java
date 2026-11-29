@@ -111,6 +111,14 @@ class SystemHandlersTest {
         assertEquals(Map.of("branches", Map.of(), "selected", List.of()), result2.getOutput());
     }
 
+    @Test
+    void branchExpressionFailure_rethrown() {
+        // 表达式求值失败（非法占位符）：捕获后原样重抛，由执行链路按失败派发
+        SystemBranchHandler handler = branchHandler();
+        assertThrows(DagExpressionEvaluator.DagExpressionException.class,
+            () -> handler.execute(ctx("{\"branches\":{\"x\":\"${abc}\"}}", null)));
+    }
+
     // ---------- system-timer ----------
 
     @Test
@@ -178,6 +186,29 @@ class SystemHandlersTest {
             .execute(ctx("{\"delayUntil\":\"" + expired + "\"}", null));
         assertFalse(result.isSuccess());
         assertTrue(String.valueOf(result.getOutput().get("msg")).contains("定时任务已过期超过 1 天"));
+    }
+
+    @Test
+    void timerDelayUntilFuture_waitsUntilTarget() throws Exception {
+        // 未来到点时间晚于 now+delayMs：按 delayUntil 等待
+        SystemTimerHandler handler = new SystemTimerHandler();
+        String future = LocalDateTime.now().plusSeconds(1).toString();
+        long start = System.currentTimeMillis();
+        NodeResult result = handler.execute(ctx("{\"delayUntil\":\"" + future + "\"}", null));
+        assertTrue(System.currentTimeMillis() - start >= 900);
+        assertTrue((Long) result.getOutput().get("waitedMs") >= 900);
+    }
+
+    @Test
+    void timerDuplicateUpstreamNodeCodes_mergeKeepsFirst() throws Exception {
+        // 上游状态查询出现重复节点编码：merge 取首个状态
+        DagNodeInstanceMapper mapper = mock(DagNodeInstanceMapper.class);
+        when(mapper.listByInstanceCode("INS-1")).thenReturn(List.of(
+            node("u1", NodeStatus.SUCCESS.name()), node("u1", NodeStatus.RUNNING.name())));
+        NodeResult result = timerHandler(mapper)
+            .execute(ctx("{\"upstreams\":[\"u1\"]}", null));
+        // 首个状态 SUCCESS → 上游视为完成，立即成功
+        assertEquals(0L, result.getOutput().get("waitedMs"));
     }
 
     @Test

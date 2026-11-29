@@ -19,6 +19,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -356,6 +357,55 @@ class DagInterventionServiceTest {
         when(instanceService.selectOneByEntity(any())).thenReturn(instance("SUCCESS"));
 
         assertThrows(ValidationException.class, () -> service.terminate(INSTANCE_CODE));
+    }
+
+    // ---------- 初始化与存在性/状态校验 ----------
+
+    @Test
+    void init_logs() {
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> service.init());
+    }
+
+    @Test
+    void nodeMissing_throws() {
+        // mustExist：节点实例不存在（interrupt/params/skip/reset/rerun 共用同一入口）
+        when(mapper.selectOneByEntity(any())).thenReturn(null);
+
+        assertThrows(ValidationException.class, () -> service.params(req(null)));
+        assertThrows(ValidationException.class, () -> service.reset(req(null)));
+    }
+
+    @Test
+    void reset_running_throws() {
+        when(mapper.selectOneByEntity(any())).thenReturn(node(NODE_CODE, "RUNNING", 1));
+
+        assertThrows(ValidationException.class, () -> service.reset(req(false)));
+    }
+
+    @Test
+    void rerunFrom_instanceMissing_throws() {
+        when(instanceService.selectOneByEntity(any())).thenReturn(null);
+
+        ValidationException e = assertThrows(ValidationException.class,
+            () -> service.rerunFrom(rerunFromReq(null)));
+        assertTrue(e.getMessage().contains("实例不存在"));
+        verify(publisher, never()).wakeUp();
+    }
+
+    @Test
+    void terminate_instanceMissing_throws() {
+        when(instanceService.selectOneByEntity(any())).thenReturn(null);
+
+        assertThrows(ValidationException.class, () -> service.terminate(INSTANCE_CODE));
+    }
+
+    @Test
+    void rerun_instanceMissing_throws() {
+        // resumeInstance：实例不存在时抛出（节点已 reset，实例状态无法回 RUNNING）
+        when(mapper.selectOneByEntity(any())).thenReturn(node(NODE_CODE, "FAILED", 1));
+        when(instanceService.selectOneByEntity(any())).thenReturn(null);
+
+        assertThrows(ValidationException.class, () -> service.rerun(rerunReq(null)));
     }
 
     private DagNodeInstance node(String nodeCode, String status, Integer attempt) {
