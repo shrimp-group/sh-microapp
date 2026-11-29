@@ -69,7 +69,7 @@ public class MdmFormRuleValidatorTemplateService extends BaseService<MdmFormRule
         if (true) {
             return;
         }
-        
+
         // 唯一条件不为空，请设置唯一条件
         MdmFormRuleValidatorTemplate param = new MdmFormRuleValidatorTemplate();
         // 唯一条件

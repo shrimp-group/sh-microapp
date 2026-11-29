@@ -58,7 +58,7 @@ public class MdmFormRuleFieldService extends BaseService<MdmFormRuleField, MdmFo
         if (true) {
             return;
         }
-        
+
         // 唯一条件不为空，请设置唯一条件
         MdmFormRuleField param = new MdmFormRuleField();
         // 唯一条件
