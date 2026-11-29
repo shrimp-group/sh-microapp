@@ -26,14 +26,12 @@ public class MdmChangeLogService extends BaseService<MdmChangeLog, MdmChangeLogM
 
     public MdmChangeLog create(MdmChangeLog entity) {
         log.info("变更记录创建, entity={}", entity);
-        duplicateCheck(entity);
         mapper.insert(entity);
         return entity;
     }
 
     public MdmChangeLog update(MdmChangeLog entity) {
         log.info("变更记录修改, entity={}", entity);
-        duplicateCheck(entity);
         MdmChangeLog oldEntity = selectById(entity.getId());
         if (oldEntity == null) {
             throw ValidationException.of(ResultCode.RECORD_NOT_EXIST);
@@ -41,26 +39,6 @@ public class MdmChangeLogService extends BaseService<MdmChangeLog, MdmChangeLogM
         MdmChangeLog.copyIfNotNull(entity, oldEntity);
         updateByIdSelective(oldEntity);
         return oldEntity;
-    }
-
-    private void duplicateCheck(MdmChangeLog entity) {
-        // 唯一条件为空，直接通过
-        if (true) {
-            return;
-        }
-
-        // 唯一条件不为空，请设置唯一条件
-        MdmChangeLog param = new MdmChangeLog();
-        // 唯一条件
-        param = selectOneByEntity(param);
-        if (param == null) {
-            return;
-        }
-        if (param.getId().equals(entity.getId())) {
-            return;
-        }
-        // 查到有值，为新增或 id 不一样场景，为数据重复
-        throw ValidationException.of(ResultCode.RECORD_DUPLICATE);
     }
 
 }

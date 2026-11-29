@@ -139,13 +139,20 @@ public class AlipayClientCache {
         ac.setSignType(config.getSignType());
         //构造client
         try {
-            AlipayClient client = new DefaultAlipayClient(ac);
+            AlipayClient client = createClient(ac);
             CACHE_ALIPAY.put(tenantCode, client);
             CACHE_CONFIG.put(tenantCode, config);
         } catch (AlipayApiException e) {
             log.error("创建支付宝客户端失败, tenantCode: {}", tenantCode, e);
             throw new RuntimeException(e);
         }
+    }
+
+    /**
+     * 创建支付宝客户端（独立方法便于测试覆盖构造失败分支）
+     */
+    protected AlipayClient createClient(AlipayConfig ac) throws AlipayApiException {
+        return new DefaultAlipayClient(ac);
     }
 
 

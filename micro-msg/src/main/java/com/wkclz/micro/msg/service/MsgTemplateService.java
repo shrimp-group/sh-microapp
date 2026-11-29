@@ -72,7 +72,7 @@ public class MsgTemplateService extends BaseService<MsgTemplate, MsgTemplateMapp
         if (true) {
             return;
         }
-        
+
         // 唯一条件不为空，请设置唯一条件
         MsgTemplate param = new MsgTemplate();
         // 唯一条件

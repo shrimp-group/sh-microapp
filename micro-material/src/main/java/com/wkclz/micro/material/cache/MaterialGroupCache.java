@@ -52,9 +52,6 @@ public class MaterialGroupCache implements MessageListener {
         if (CACHE_GROUPS == null) {
             loadCache();
         }
-        if (CACHE_GROUPS == null) {
-            return Collections.emptyList();
-        }
         String key = tenantCode + ":" + userCode;
         List<MdmMaterialGroup> personal = CACHE_GROUPS.get(key);
         String systemKey = tenantCode + ":SYSTEM";

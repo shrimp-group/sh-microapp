@@ -171,7 +171,7 @@ public class MdmFormRuleFieldValidatorService extends BaseService<MdmFormRuleFie
 
         // 新增的 field
         List<String> oldValidators = savedFields.stream().map(t->t.getFieldCode() + ":" + t.getValidatorType()).toList();
-        List<MdmFormRuleFieldValidator> inserts = savedFields.stream().filter(t -> !oldValidators.contains(t.getFieldCode() + ":" + t.getValidatorType())).toList();
+        List<MdmFormRuleFieldValidator> inserts = validators.stream().filter(t -> !oldValidators.contains(t.getFieldCode() + ":" + t.getValidatorType())).toList();
 
         // 删除的 field
         List<String> newoldValidators = validators.stream().map(t->t.getFieldCode() + ":" + t.getValidatorType()).toList();

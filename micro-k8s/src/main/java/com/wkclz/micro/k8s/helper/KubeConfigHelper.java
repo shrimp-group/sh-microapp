@@ -125,9 +125,6 @@ public class KubeConfigHelper {
                 throw new ValidationException("创建集群 " + clusterName + " 的 ApiClient 失败", e);
             }
         }
-        if (apiClient == null) {
-            throw ValidationException.of("集群 {} 没有维护，请先添加集群", clusterName);
-        }
         return apiClient;
     }
 
@@ -404,7 +401,6 @@ public class KubeConfigHelper {
         String savePath = userDir + "/tmp/kube/";
         String filePath = savePath + name;
 
-        FileWriter writer = null;
         try {
             //文件保存位置
             File saveDir = new File(savePath);
@@ -415,20 +411,12 @@ public class KubeConfigHelper {
             if (!file.exists()) {
                 file.createNewFile();
             }
-            writer = new FileWriter(file);
-            writer.write("");
-            writer.write(ctx);
-            writer.flush();
+            try (FileWriter writer = new FileWriter(file)) {
+                writer.write(ctx);
+                writer.flush();
+            }
         } catch (IOException e) {
             log.warn("写入 kube 配置文件失败, filePath: {}", filePath, e);
-        } finally {
-            if (writer != null) {
-                try {
-                    writer.close();
-                } catch (IOException e) {
-                    log.warn("关闭 kube 配置文件失败, filePath: {}", filePath, e);
-                }
-            }
         }
         return filePath;
     }

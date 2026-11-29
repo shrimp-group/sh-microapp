@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
  * @author wangkaicun
  * @table wxmp_kf_msg (公众号-客服消息) 单表服务类，代码重新生成不覆盖. 只建议完成单表的逻辑，或主表为 wxmp_kf_msg 的逻辑. 其他逻辑放 custom 中
  */
- 
+
 @Service
 public class WxmpKfMsgService extends BaseService<WxmpKfMsg, WxmpKfMsgMapper> {
 
@@ -45,7 +45,7 @@ public class WxmpKfMsgService extends BaseService<WxmpKfMsg, WxmpKfMsgMapper> {
         if (true) {
             return;
         }
-        
+
         // 唯一条件不为空，请设置唯一条件
         WxmpKfMsg param = new WxmpKfMsg();
         // 唯一条件

@@ -35,7 +35,17 @@ public class ReportExecService {
     @Autowired
     private ReportDefinitionResultMapper resultMapper;
 
-    private static final ScriptEngine JS_ENGINE = new ScriptEngineManager().getEngineByName("js");
+    private static ScriptEngine jsEngine;
+
+    /**
+     * 获取 JS 脚本引擎（懒加载；环境未提供 JS 引擎时返回 null，脚本校验自动跳过）
+     */
+    private static ScriptEngine jsEngine() {
+        if (jsEngine == null) {
+            jsEngine = new ScriptEngineManager().getEngineByName("js");
+        }
+        return jsEngine;
+    }
 
     /**
      * 获取报表选项列表（用于左侧选择）
@@ -177,9 +187,14 @@ public class ReportExecService {
 
             // JS 脚本校验
             if (StringUtils.isNotBlank(paramDef.getValidateScript()) && value != null) {
+                ScriptEngine engine = jsEngine();
+                if (engine == null) {
+                    log.warn("JS脚本校验跳过: field={}, 未找到可用JS引擎", fieldCode);
+                    continue;
+                }
                 try {
-                    JS_ENGINE.put("value", value);
-                    Object evalResult = JS_ENGINE.eval(paramDef.getValidateScript());
+                    engine.put("value", value);
+                    Object evalResult = engine.eval(paramDef.getValidateScript());
                     if (evalResult instanceof Boolean && !(Boolean) evalResult) {
                         throw ValidationException.of(paramDef.getFieldName() + " 校验不通过");
                     }

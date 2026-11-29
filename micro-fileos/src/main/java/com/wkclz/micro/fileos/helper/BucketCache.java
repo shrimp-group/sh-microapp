@@ -72,9 +72,6 @@ public class BucketCache implements MessageListener {
         if (CACHE_BUCKET == null) {
             loadCache();
         }
-        if (CACHE_BUCKET == null) {
-            return null;
-        }
         return CACHE_BUCKET.get(bucketName);
     }
 

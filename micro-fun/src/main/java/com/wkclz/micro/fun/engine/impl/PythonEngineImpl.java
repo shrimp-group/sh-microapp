@@ -1,5 +1,6 @@
 package com.wkclz.micro.fun.engine.impl;
 
+import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.fun.engine.ScriptEngine;
 import com.wkclz.micro.fun.bean.entity.FunFunction;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +19,11 @@ public class PythonEngineImpl extends ScriptEngine {
 
     @Override
     public Object exec(String param) {
+        log.info("执行 Python 脚本, funCode={}", this.getFunCode());
+        if (this.context == null) {
+            // 引擎初始化失败的降级场景：执行前拦截并明确报错
+            throw ValidationException.of("Python 引擎不可用, funCode: {}", this.getFunCode());
+        }
         Value function = this.context.getBindings("python").getMember(this.getFunCode());
         Value result = function.execute(param);
         return result.as(this.getFunReturn());
@@ -38,10 +44,17 @@ public class PythonEngineImpl extends ScriptEngine {
         }
 
         this.setScript(String.format(template, name, params, body));
-        Context context = Context.create();
-        context.eval("python", this.getScript());
-        this.context = context;
+        try {
+            Context context = Context.create();
+            context.eval("python", this.getScript());
+            this.context = context;
+        } catch (Exception | Error e) {
+            // GraalVM 23.x 与运行 JDK 25 不兼容（truffle 依赖的 sun.misc.Unsafe.ensureClassInitialized 已移除），
+            // 引擎不可用时降级：context 保持 null，exec 时明确报错；升级 GraalVM 后恢复（另行设计评审）
+            log.error("Python 引擎初始化失败, funCode: {}", this.getFunCode(), e);
+        }
     }
+
 
     private static FunFunction getDemo() {
         // demo function

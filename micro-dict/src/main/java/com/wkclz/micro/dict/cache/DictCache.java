@@ -81,9 +81,6 @@ public class DictCache implements MessageListener {
         if (CACHE_DICT == null) {
             loadCache();
         }
-        if (CACHE_DICT == null) {
-            return Collections.emptyMap();
-        }
         return CACHE_DICT.get(dictType);
     }
 

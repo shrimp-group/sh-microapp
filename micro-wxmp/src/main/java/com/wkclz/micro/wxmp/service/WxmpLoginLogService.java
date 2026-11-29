@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
  * @author wangkaicun
  * @table wxmp_login_log (微信用户登录日志) 单表服务类，代码重新生成不覆盖. 只建议完成单表的逻辑，或主表为 wxmp_login_log 的逻辑. 其他逻辑放 custom 中
  */
- 
+
 @Service
 public class WxmpLoginLogService extends BaseService<WxmpLoginLog, WxmpLoginLogMapper> {
 
@@ -43,7 +43,7 @@ public class WxmpLoginLogService extends BaseService<WxmpLoginLog, WxmpLoginLogM
         if (true) {
             return;
         }
-        
+
         // 唯一条件不为空，请设置唯一条件
         WxmpLoginLog param = new WxmpLoginLog();
         // 唯一条件

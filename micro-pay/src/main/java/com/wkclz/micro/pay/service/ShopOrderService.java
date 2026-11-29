@@ -92,7 +92,7 @@ public class ShopOrderService {
         // 通过 SPI 获取订单支付信息
         OrderInfoForPay orderInfo = payOrderSpi.getOrderInfoForPay(req.getOrderNo());
         if (orderInfo == null) {
-            throw ValidationException.of("订单号 %s 不存在", req.getOrderNo());
+            throw ValidationException.of("订单号 {} 不存在", req.getOrderNo());
         }
         log.info("获取订单信息成功, orderNo: {}, orderStatus: {}", req.getOrderNo(), orderInfo.getOrderStatus());
 
@@ -100,7 +100,7 @@ public class ShopOrderService {
         if (!"NEW".equals(orderInfo.getOrderStatus())
             && !"PAYING".equals(orderInfo.getOrderStatus())
             && !"PAYERROR".equals(orderInfo.getOrderStatus())) {
-            throw ValidationException.of("订单无法发起支付: %s, 状态异常: %s", req.getOrderNo(), orderInfo.getOrderStatus());
+            throw ValidationException.of("订单无法发起支付: {}, 状态异常: {}", req.getOrderNo(), orderInfo.getOrderStatus());
         }
 
         // 校验金额合法性
@@ -207,7 +207,7 @@ public class ShopOrderService {
         // 通过 SPI 获取订单支付信息
         OrderInfoForPay orderInfo = payOrderSpi.getOrderInfoForPay(req.getOrderNo());
         if (orderInfo == null) {
-            throw ValidationException.of("订单号 %s 不存在", req.getOrderNo());
+            throw ValidationException.of("订单号 {} 不存在", req.getOrderNo());
         }
         log.info("获取订单信息成功, orderNo: {}, orderStatus: {}", req.getOrderNo(), orderInfo.getOrderStatus());
 
@@ -215,7 +215,7 @@ public class ShopOrderService {
         if (!"NEW".equals(orderInfo.getOrderStatus())
             && !"PAYING".equals(orderInfo.getOrderStatus())
             && !"PAYERROR".equals(orderInfo.getOrderStatus())) {
-            throw ValidationException.of("订单无法发起支付: %s, 状态异常: %s", req.getOrderNo(), orderInfo.getOrderStatus());
+            throw ValidationException.of("订单无法发起支付: {}, 状态异常: {}", req.getOrderNo(), orderInfo.getOrderStatus());
         }
 
         // 校验金额合法性
@@ -472,7 +472,7 @@ public class ShopOrderService {
         // 通过 SPI 查询子单
         OrderInfoForPay subOrderInfo = payOrderSpi.getOrderInfoForPay(subOrderNo);
         if (subOrderInfo == null) {
-            throw ValidationException.of("子单 %s 不存在", subOrderNo);
+            throw ValidationException.of("子单 {} 不存在", subOrderNo);
         }
         BigDecimal subOrderPoints = subOrderInfo.getPoints() != null ? subOrderInfo.getPoints() : BigDecimal.ZERO;
         log.info("子单退款-子单积分, subOrderNo={}, subOrderPoints={}", subOrderNo, subOrderPoints);
@@ -481,7 +481,7 @@ public class ShopOrderService {
         if (refundAmount != null) {
             BigDecimal totalAfterRefund = payOrder.getRefundedAmount().add(refundAmount);
             if (totalAfterRefund.compareTo(payOrder.getPaymentAmount()) > 0) {
-                throw ValidationException.of("退款金额超出可退金额，已退：%s，本次退：%s，订单总额：%s",
+                throw ValidationException.of("退款金额超出可退金额，已退：{}，本次退：{}，订单总额：{}",
                         payOrder.getRefundedAmount(), refundAmount, payOrder.getPaymentAmount());
             }
         }

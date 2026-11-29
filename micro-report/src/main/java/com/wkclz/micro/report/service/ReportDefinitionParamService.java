@@ -7,7 +7,6 @@ import com.wkclz.micro.report.helper.ReportSqlHelper;
 import com.wkclz.micro.report.mapper.ReportDefinitionParamMapper;
 import com.wkclz.mybatis.bean.ColumnInfo;
 import com.wkclz.mybatis.service.BaseService;
-import com.wkclz.mybatis.service.TableInfoService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,8 +20,6 @@ public class ReportDefinitionParamService extends BaseService<ReportDefinitionPa
 
     @Autowired
     private ReportSqlHelper reportSqlHelper;
-    @Autowired
-    private TableInfoService tableInfoService;
 
     /**
      * 查询参数列表

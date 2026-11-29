@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
  * @author wangkaicun
  * @table fun_category (函数-分类) 单表服务类，代码重新生成不覆盖. 只建议完成单表的逻辑，或主表为 fun_category 的逻辑. 其他逻辑放 custom 中
  */
- 
+
 @Service
 public class FunCategoryService extends BaseService<FunCategory, FunCategoryMapper> {
 
@@ -65,7 +65,7 @@ public class FunCategoryService extends BaseService<FunCategory, FunCategoryMapp
         }
 
         // 检查，自身，和自身的子集，不能作为自己的父级
-        if (entity.getPcode() != null && !entity.getCategoryCode().equals(entity.getPcode())) {
+        if (entity.getPcode() != null && !entity.getPcode().equals(entity.getCategoryCode())) {
             List<FunCategory> orgs = mapper.getFunCategoryList(new FunCategory());
             checPcode(entity.getPcode(), entity.getCategoryCode(), orgs);
         }
@@ -102,7 +102,7 @@ public class FunCategoryService extends BaseService<FunCategory, FunCategoryMapp
         if (StringUtils.isBlank(entity.getCategoryCode())) {
             return;
         }
-        
+
         // 唯一条件不为空，请设置唯一条件
         FunCategory param = new FunCategory();
         param.setCategoryCode(entity.getCategoryCode());

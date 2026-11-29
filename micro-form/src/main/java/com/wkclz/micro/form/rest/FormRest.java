@@ -72,6 +72,10 @@ public class FormRest {
     public R<MdmFormResp> mdmFormCreate(@RequestBody MdmFormCreateReq req) {
         log.info("表单创建, req={}", req);
         MdmFormDto dto = BeanUtil.cp(req, MdmFormDto.class);
+        // BeanUtil.cp 浅拷贝不转换嵌套列表，items 需显式逐项拷贝
+        if (dto != null && CollectionUtils.isNotEmpty(req.getItems())) {
+            dto.setItems(BeanUtil.cp(req.getItems(), MdmFormItem.class));
+        }
         parmCheck(dto);
         MdmForm entity = mdmFormService.create(dto);
         formCache.clearCache();
@@ -85,6 +89,10 @@ public class FormRest {
         log.info("表单修改, req={}", req);
         MdmFormDto dto = BeanUtil.cp(req, MdmFormDto.class);
         dto.setFormCode(null);
+        // BeanUtil.cp 浅拷贝不转换嵌套列表，items 需显式逐项拷贝
+        if (CollectionUtils.isNotEmpty(req.getItems())) {
+            dto.setItems(BeanUtil.cp(req.getItems(), MdmFormItem.class));
+        }
         parmCheck(dto);
         MdmForm entity = mdmFormService.update(dto);
         formCache.clearCache();

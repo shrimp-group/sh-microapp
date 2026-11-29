@@ -88,7 +88,7 @@ public class MdmMaterialGroupService extends BaseService<MdmMaterialGroup, MdmMa
 
         MdmMaterial param = new MdmMaterial();
         param.setGroupCode(existing.getGroupCode());
-        long count = selectCountByEntity(new MdmMaterialGroup());
+        long count = materialMapper.selectCountByEntity(param);
         if (count > 0) {
             throw ValidationException.of("分组下存在素材，请先移动素材到其他分组");
         }

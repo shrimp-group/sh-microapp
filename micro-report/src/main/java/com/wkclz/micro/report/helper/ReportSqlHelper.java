@@ -6,15 +6,16 @@ import com.alibaba.druid.sql.ast.statement.SQLSelectStatement;
 import com.alibaba.druid.util.JdbcUtils;
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.exception.ValidationException;
+import com.wkclz.tool.tools.Md5Tool;
 import lombok.extern.slf4j.Slf4j;
 import net.sf.jsqlparser.JSQLParserException;
 import net.sf.jsqlparser.parser.CCJSqlParserUtil;
-import net.sf.jsqlparser.statement.select.Select;
 import net.sf.jsqlparser.statement.select.PlainSelect;
+import net.sf.jsqlparser.statement.select.Select;
 import net.sf.jsqlparser.statement.select.SelectItem;
-import org.apache.ibatis.session.SqlSession;
-import org.apache.ibatis.session.Configuration;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.session.Configuration;
+import org.apache.ibatis.session.SqlSession;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -290,7 +291,7 @@ public class ReportSqlHelper {
      * 使用 MD5 作为 namespace 和 statementId，避免重复注册
      */
     private String registerSql(String sql) {
-        String md5 = md5(sql);
+        String md5 = Md5Tool.md5(sql);
         String namespace = "report_dynamic_" + md5;
         String statementId = namespace + ".select";
 
@@ -400,18 +401,5 @@ public class ReportSqlHelper {
         }
     }
 
-    private String md5(String str) {
-        try {
-            java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
-            byte[] digest = md.digest(str.getBytes(StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : digest) {
-                sb.append(String.format("%02x", b & 0xff));
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            return String.valueOf(str.hashCode());
-        }
-    }
 
 }
