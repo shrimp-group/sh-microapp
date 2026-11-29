@@ -282,7 +282,7 @@
                         <violationSeverity>error</violationSeverity>
                     </configuration>
                 </plugin>
-                <!-- 覆盖率：LINE 100% 门禁（jacoco:check 已启用，见 docs/test-coverage-plan.md） -->
+                <!-- 覆盖率：LINE 100% 门禁（jacoco:check 已启用） -->
                 <plugin>
                     <groupId>org.jacoco</groupId>
                     <artifactId>jacoco-maven-plugin</artifactId>
@@ -308,7 +308,7 @@
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <configuration>
-                    <!-- 覆盖率排除：Spring 装配类、路由常量接口、test-support 测试基建（业务覆盖率目标 LINE 100%，见 docs/test-coverage-plan.md） -->
+                    <!-- 覆盖率排除：Spring 装配类、路由常量接口、test-support 测试基建（业务覆盖率目标 LINE 100%） -->
                     <excludes>
                         <exclude>**/*AutoConfig.class</exclude>
                         <exclude>**/Route.class</exclude>

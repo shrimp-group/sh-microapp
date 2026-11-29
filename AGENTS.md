@@ -352,17 +352,15 @@ sh-flowable-client ← micro-flowable (流程引擎对接，外部工程 com.wkc
 - test: `mvn test`
 - build: `mvn package -DskipTests`
 - typecheck: `mvn compile`
-- coverage: `mvn verify`——jacoco:check 强制各模块 **LINE 覆盖率 100%**（漏测代码构建失败），报告见各模块 `target/site/jacoco/index.html`；排除 `*AutoConfig`、`Route`、`testsupport`，Lombok 生成方法经根目录 lombok.config 过滤；测试基建见 [micro-test-support](micro-test-support/)，补测策略见 [docs/test-coverage-plan.md](docs/test-coverage-plan.md)
+- coverage: `mvn verify`——jacoco:check 强制各模块 **LINE 覆盖率 100%**（漏测代码构建失败），报告见各模块 `target/site/jacoco/index.html`；排除 `*AutoConfig`、`Route`、`testsupport`，Lombok 生成方法经根目录 lombok.config 过滤；测试基建见 [micro-test-support](micro-test-support/)
 
 ## 代码规范
-详见 [docs/coding-standards/java.md](docs/coding-standards/java.md)
+公共规范统一保留在 harness 工程，本仓库不再复制，按路径引用：
+- 参照： sh-harness
 
 ## 研发规范
-- [研发过程规范](docs/dev-process.md)
-- [需求拆解模板](docs/requirement-template.md)
-- [开发规范](docs/standards/)
-- [Harness 规范总纲](docs/harness-spec.md)
-- [技术债务索引](docs/tech-debts/INDEX.md)——发现技术债务按 [dev-process 技术债务管理](docs/dev-process.md) 五步流程登记：取最大序号+1 → 按本地模板 `docs/tech-debts/templates/common/tech-debt.md.template` 建文件入分类子目录 → 填必填字段 → 更新 INDEX.md Open 组 → 更新统计概览
+- 参照： sh-harness
+
 
 ## Stories
 见 [docs/stories/](docs/stories/) 目录，按业务域分组

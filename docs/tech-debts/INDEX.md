@@ -2,7 +2,7 @@
 
 > 最后更新：2026-11-27
 > 下一可用序号：002（序号 = 现有条目最大序号 + 1）
-> 状态值映射：表格展示为 Open / In Progress / Resolved（与本地模板一致），工具化校验请使用小写 open / in-progress / resolved；文件路径格式为 `分类目录/序号-简述.md`。新增/解决流程见 [docs/dev-process.md](../dev-process.md) 技术债务管理小节，本地模板见 [templates/common/](templates/common/)。
+> 状态值映射：表格展示为 Open / In Progress / Resolved（与本地模板一致），工具化校验请使用小写 open / in-progress / resolved；文件路径格式为 `分类目录/序号-简述.md`。新增/解决流程见 harness [技术债务目录规范](file:///D:/code/sh-harness/docs/tech-debt-conventions.md)，本地模板见 [templates/common/](templates/common/)。
 
 ## 统计概览
 | 状态 | 数量 |
