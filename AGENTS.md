@@ -352,7 +352,7 @@ sh-flowable-client ← micro-flowable (流程引擎对接，外部工程 com.wkc
 - test: `mvn test`
 - build: `mvn package -DskipTests`
 - typecheck: `mvn compile`
-- coverage: `mvn verify` 后查看各模块 `target/site/jacoco/index.html`（JaCoCo 报告，暂不设阈值）
+- coverage: `mvn verify`——jacoco:check 强制各模块 **LINE 覆盖率 100%**（漏测代码构建失败），报告见各模块 `target/site/jacoco/index.html`；排除 `*AutoConfig`、`Route`、`testsupport`，Lombok 生成方法经根目录 lombok.config 过滤；测试基建见 [micro-test-support](micro-test-support/)，补测策略见 [docs/test-coverage-plan.md](docs/test-coverage-plan.md)
 
 ## 代码规范
 详见 [docs/coding-standards/java.md](docs/coding-standards/java.md)

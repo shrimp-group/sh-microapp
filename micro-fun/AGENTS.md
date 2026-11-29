@@ -153,7 +153,7 @@ ScriptEngine testEngine = scriptService.getEngineTest(fun);
 
 ## 开发注意事项
 
-1. **JDK 25 兼容风险**：pom 已注释说明 GraalVM 23.1.2 与运行 JDK 25 存在兼容性风险，整体升级 25.x 待设计评审（需运行时验证脚本引擎，模块暂无测试）
+1. **JDK 25 兼容风险**：GraalVM 23.1.2 与运行 JDK 25 不兼容（truffle 依赖的 `sun.misc.Unsafe.ensureClassInitialized` 已移除），JS/Python/Ruby 引擎构造时降级为"不可执行引擎"（context 为 null，exec 明确报错），整体升级 25.x 待设计评审；Groovy / QLExpress 不受影响可真实执行
 2. **引擎缓存不失效**：`FUN_CACHE` 无主动失效机制，`/function/update` 修改函数体后线上缓存的引擎不会自动刷新，需重启进程；新函数编码首次 `getEngine` 后缓存生效
 3. **funCode 即函数名**：脚本函数名与 funCode 一致，funCode 命名需符合各语言函数名规范
 4. **脚本安全**：funBody 为任意可执行脚本（JS/Python/Groovy 等），仅应由管理员维护，避免暴露给不可信输入；Groovy/QLExpress 引擎注意沙箱能力
