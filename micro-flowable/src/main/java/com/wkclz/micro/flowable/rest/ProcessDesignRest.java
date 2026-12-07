@@ -19,6 +19,7 @@ import com.wkclz.micro.flowable.service.FlowableCategoryService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
 import com.wkclz.micro.flowable.service.FlowableProcessDesignService;
 import com.wkclz.redis.helper.RedisIdGenerator;
+import com.wkclz.redis.helper.RedisLock;
 import com.wkclz.tool.utils.BeanUtil;
 import com.wkclz.web.bean.IdReq;
 import com.wkclz.web.bean.RemoveReq;
@@ -34,6 +35,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Tag(name = "1.管理端-流程设计", description = "流程设计管理接口")
@@ -45,6 +47,8 @@ public class ProcessDesignRest {
 
     @Resource
     private RedisIdGenerator redisIdGenerator;
+    @Resource
+    private RedisLock redisLock;
     @Resource
     private FlowableClient flowableClient;
     @Resource
@@ -126,12 +130,17 @@ public class ProcessDesignRest {
             update.setXmlContent(designService.normalizeProcess(design.getXmlContent(), design.getDesignCode(), req.getDesignName()));
             log.info("仅名称变更，回写存量 XML process name: id={}, designName={}", req.getId(), req.getDesignName());
         }
-        designService.updateByIdSelective(update);
+        // 乐观锁校验：并发修改时阻断后续节点差量同步，防止旧 XML 覆盖新节点配置
+        int rows = designService.updateByIdSelective(update);
+        if (rows == 0) {
+            log.warn("设计更新乐观锁冲突: id={}, version={}", req.getId(), req.getVersion());
+            throw ValidationException.of("设计已被他人修改，请刷新后重试");
+        }
         if (xmlChanged) {
             // 仅 XML 变更时差量同步节点，与节点无关的修改不动节点配置
             nodeConfigService.syncFromXml(design.getDesignCode(), update.getXmlContent());
         }
-        return R.ok(1);
+        return R.ok(rows);
     }
 
     @Operation(summary = "5.流程设计-删除")
@@ -152,6 +161,22 @@ public class ProcessDesignRest {
     public R<DesignDeployResp> deploy(@Valid @RequestBody DesignDeployReq req) {
         log.info("部署流程设计: id={}", req.getId());
         FlowableProcessDesign design = getDesignOrThrow(req.getId());
+        // 设计级串行锁防并发重复部署（重复部署会在引擎产生多余版本），获取失败快速拒绝
+        String lockKey = FlowableConstants.DEPLOY_LOCK_PREFIX + design.getDesignCode();
+        String requestId = redisLock.tryLock(lockKey, FlowableConstants.DEPLOY_LOCK_SECONDS, TimeUnit.SECONDS);
+        if (requestId == null) {
+            log.warn("部署锁被占用，拒绝并发部署: id={}, designCode={}", req.getId(), design.getDesignCode());
+            throw ValidationException.of("该设计正在部署中，请稍后重试");
+        }
+        try {
+            return doDeploy(design);
+        } finally {
+            redisLock.releaseLock(lockKey, requestId);
+        }
+    }
+
+    /** 锁内执行部署：引擎部署 → 回写 deployId/procDefId/status/design_version */
+    private R<DesignDeployResp> doDeploy(FlowableProcessDesign design) {
         ProcessDeployReq deployReq = new ProcessDeployReq();
         deployReq.setName(design.getDesignCode() + ".bpmn20.xml");
         // process id/name 已在保存时归一化；部署前将分类编码写入 targetNamespace，
@@ -163,14 +188,25 @@ public class ProcessDesignRest {
 
         ProcessDeployResp deployResp = result.getData();
         String procDefId = deployResp.getProcDefId();
-        // 回写部署信息
+        // 部署必须生成流程定义，否则本地 DEPLOYED 状态将指向失效的 procDefId
+        if (deployResp.getDeployId() == null || procDefId == null) {
+            log.error("部署返回缺失部署/定义 ID，回滚本地回写: designCode={}, deployId={}, procDefId={}",
+                    design.getDesignCode(), deployResp.getDeployId(), procDefId);
+            throw ValidationException.of("部署返回数据异常，未生成流程定义");
+        }
+        // 回写部署信息；design_version 每次成功部署 +1（设计级部署计数，与引擎定义版本独立演进）
         FlowableProcessDesign update = new FlowableProcessDesign();
         update.setId(design.getId());
         update.setDeployId(deployResp.getDeployId());
         update.setProcDefId(procDefId);
         update.setStatus(DesignStatus.DEPLOYED.name());
+        update.setDesignVersion(design.getDesignVersion() == null ? 2 : design.getDesignVersion() + 1);
         update.setVersion(design.getVersion());
-        designService.updateByIdSelective(update);
+        int rows = designService.updateByIdSelective(update);
+        if (rows == 0) {
+            log.warn("部署回写乐观锁冲突: id={}, version={}", design.getId(), design.getVersion());
+            throw ValidationException.of("设计已被他人修改，请刷新后重试");
+        }
 
         DesignDeployResp resp = new DesignDeployResp();
         resp.setDeployId(deployResp.getDeployId());
@@ -186,7 +222,7 @@ public class ProcessDesignRest {
         ProcessDefPageReq defReq = new ProcessDefPageReq();
         defReq.setKey(design.getDesignCode());
         defReq.setCurrent(1L);
-        defReq.setSize(500L);
+        defReq.setSize(FlowableConstants.DEF_PAGE_QUERY_SIZE);
         List<ProcessDefPageResp> defs = flowableClient.getDefinition().page(defReq).getData().getRecords();
         if (defs == null || defs.isEmpty()) {
             log.info("无已部署版本，跳过清理: designCode={}", design.getDesignCode());

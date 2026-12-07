@@ -18,6 +18,7 @@ public class DesignUpdateReq {
     private String category;
     @Schema(description = "关联表单 key")
     private String formKey;
+    @NotNull(message = "version 不能为空")
     @Schema(description = "乐观锁版本")
     private Integer version;
 }

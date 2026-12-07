@@ -15,8 +15,10 @@ public class NodeConfigResp extends EntityResp {
     private String nodeKey;
     @Schema(description = "节点名称")
     private String nodeName;
-    @Schema(description = "节点类型")
+    @Schema(description = "节点类型：START/APPROVAL/CC/GATEWAY/END/SERVICE/OTHER")
     private String nodeType;
+    @Schema(description = "网关出边条件 JSON（仅 GATEWAY 有值，随 XML 解析更新）")
+    private String conditionExpr;
     @Schema(description = "审批人类型")
     private String assigneeType;
     @Schema(description = "审批人配置值")

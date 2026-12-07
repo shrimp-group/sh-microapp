@@ -19,6 +19,22 @@ public final class FlowableConstants {
     /** 流程分类编码前缀 */
     public static final String CATEGORY_CODE_PREFIX = "flow_cat_";
 
+    // ========== 部署 ==========
+
+    /** 部署分布式锁键前缀（设计级串行，防并发重复部署） */
+    public static final String DEPLOY_LOCK_PREFIX = "micro:flowable:deploy:lock:";
+
+    /** 部署分布式锁持有上限（秒） */
+    public static final int DEPLOY_LOCK_SECONDS = 30;
+
+    /** 清理旧版本时查询流程定义的分页大小（单设计定义数上限，超出需分批清理） */
+    public static final long DEF_PAGE_QUERY_SIZE = 500L;
+
+    // ========== 节点条件 ==========
+
+    /** 网关无出边条件标记（差量同步清除条件时以空串落库，updateByIdSelective 不写 null） */
+    public static final String EMPTY_CONDITION_EXPR = "";
+
     // ========== 审批人 ==========
 
     /** 空审批人占位符 */

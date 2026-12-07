@@ -19,8 +19,11 @@ public class FlowableNodeConfig extends BaseEntity {
     @Schema(description = "节点名称")
     private String nodeName;
 
-    @Schema(description = "节点类型：START/APPROVAL/CC/GATEWAY/END")
+    @Schema(description = "节点类型：START/APPROVAL/CC/GATEWAY/END/SERVICE/OTHER")
     private String nodeType;
+
+    @Schema(description = "网关出边条件 JSON（GATEWAY 行承载，如 {\"flow_id_1\":\"${amount>1000}\"}）；仅 GATEWAY 有值，随 XML 解析更新，人工不可编辑")
+    private String conditionExpr;
 
     @Schema(description = "审批人类型：USER/ROLE/DEPT/STARTER/SCRIPT")
     private String assigneeType;

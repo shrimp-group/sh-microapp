@@ -191,14 +191,16 @@ sh:
 1. **透传端点**：运行态数据（定义/实例/任务/历史）全部实时透传 sh-flowable-server，不在本地缓存
 2. **审批意见**：所有审批动作（通过/驳回/转办/委派/认领/撤回）均记录到本地 `flowable_approval` 表
 3. **异常拦截**：`FlowableClientAspect` 切面统一拦截 5 个 client 接口调用（`execution(* com.wkclz.flowable.client.flowable.*Client.*(..))`），失败/异常时落库 `flowable_error_log` 并抛出业务异常；Rest 层直接注入 `FlowableClient` 裸调；ErrorType 由切面按约定推导（GET → QUERY_ERROR；POST 且方法名 start 前缀 → START_ERROR；deploy、remove 前缀 → DEPLOY_ERROR；其余 POST → APPROVE_ERROR），新增 client 方法零标注自动归类，破坏约定时调整 `resolveErrorType` 规则
-4. **BPMN 解析**：保存（创建/修改）时先归一化 process id/name 为 designCode/designName（仅改名未重传 XML 时同步回写存量 XML 的 process name），再解析 XML 自动生成节点配置；更新时仅 XML 变更才解析，并按 nodeKey 差量同步（事务内 insertBatch + updateByIdSelective + deleteByIds，保留人工审批配置），解析失败不阻塞保存（归一化校验失败会阻塞保存）
-5. **乐观锁**：更新操作必须传 `version` 字段
-6. **design_version vs version**：`design_version` 是设计版本号，`version` 是乐观锁字段，注意区分
-7. **流程分类**：`flowable_process_design.category` 存分类编码（`flowable_category.category_code`）；设计分页经 SQL LEFT JOIN 直接返回 `categoryName`，详情按编码单查回填；部署时经 `FlowableProcessDesignService.normalizeCategory` 将分类编码写入 BPMN `definitions targetNamespace`（引擎 `ProcessDefinition.category` 固定取自该属性，`DeploymentBuilder.category` 仅写部署表），并经 `ProcessDeployReq.category` 透传部署分类，保证定义查询/分类过滤与设计分类一致；仅改写部署副本不回写设计表，分类为空时保持原命名空间
-8. **旧版本清理**：POST /admin/design/remove-old-versions 按 designCode 保留最大 version、删除旧版本部署；入参 cascade 可选：false（默认，保留已完结历史，旧版本存在运行实例时引擎拒绝）/ true（级联删除运行实例与全部历史）；透传 /admin/deploy/remove 固定 cascade=true 维持级联语义
-9. **依赖注入**：统一使用 `@Resource`，禁止 `@Autowired`
-10. **共享方法**：`FlowableApplyService.selectByProcInsId`/`updateStatusByProcInsId`（按 procInsId 查询/更新申请单状态，乐观锁）、`FlowableNodeConfigService.selectByDesignCode`/`selectByDesignCodes`/`groupByDesignCode`（按 designCode 查询/分组节点配置）、`FlowableProcessDesignService.selectByDesignCode`（按 designCode 查设计）供 Rest 层复用，避免在 Rest 层内联拼查询
-11. **常量**：业务编码前缀（`apply_`/`flow_`/`flow_cat_`）、空审批人占位符（`-`）、审批人类型统一引用 `FlowableConstants`，禁止散落字面量
+4. **BPMN 解析**：保存（创建/修改）时先归一化 process id/name 为 designCode/designName（仅改名未重传 XML 时同步回写存量 XML 的 process name），再解析 XML 自动生成节点配置；更新时仅 XML 变更才解析，并按 nodeKey 差量同步（事务内 insertBatch + updateByIdSelective + deleteByIds，保留人工审批配置），解析失败不阻塞保存（归一化校验失败会阻塞保存）。元素映射（`FlowableNodeConfigService#resolveNodeType`）：StartEvent→START、UserTask→APPROVAL、SendTask→CC、Gateway→GATEWAY、EndEvent→END、其他活动（Service/Script/BusinessRule/Receive/Manual/Task/CallActivity）→SERVICE、子流程/中间事件等→OTHER；连线（sequenceFlow）不生成节点行，其条件并入 GATEWAY 行
+5. **网关条件**：`flowable_node_config.condition_expr` 存网关出边条件 JSON（`{"flow_id_1":"${amount>1000}"}`，按 XML 文档顺序，无条件出边不进 JSON）；仅 GATEWAY 行有值，随 XML 解析更新（非人工配置字段，人工不可编辑）；XML 移除条件后差量同步以空串清除（updateByIdSelective 不写 null）；前端约定 null/空串均视为无条件
+6. **乐观锁**：更新操作必须传 `version` 字段；设计更新/部署回写校验更新行数，冲突即抛业务异常
+7. **design_version vs version**：`design_version` 是设计版本号（创建=1，每次成功部署 +1，设计级部署计数），`version` 是乐观锁字段，注意区分
+8. **部署并发防护**：部署接口按 designCode 加设计级 RedisLock 串行（快速失败），防并发重复部署在引擎产生多余版本；部署回写前校验引擎返回 deployId/procDefId 缺失即抛异常，回写走乐观锁（冲突即抛），保证部署失败后本地状态一致
+9. **流程分类**：`flowable_process_design.category` 存分类编码（`flowable_category.category_code`）；设计分页经 SQL LEFT JOIN 直接返回 `categoryName`，详情按编码单查回填；部署时经 `FlowableProcessDesignService.normalizeCategory` 将分类编码写入 BPMN `definitions targetNamespace`（引擎 `ProcessDefinition.category` 固定取自该属性，`DeploymentBuilder.category` 仅写部署表），并经 `ProcessDeployReq.category` 透传部署分类，保证定义查询/分类过滤与设计分类一致；仅改写部署副本不回写设计表，分类为空时保持原命名空间
+10. **旧版本清理**：POST /admin/design/remove-old-versions 按 designCode 保留最大 version、删除旧版本部署；入参 cascade 可选：false（默认，保留已完结历史，旧版本存在运行实例时引擎拒绝）/ true（级联删除运行实例与全部历史）；透传 /admin/deploy/remove 固定 cascade=true 维持级联语义
+11. **依赖注入**：统一使用 `@Resource`，禁止 `@Autowired`
+12. **共享方法**：`FlowableApplyService.selectByProcInsId`/`updateStatusByProcInsId`（按 procInsId 查询/更新申请单状态，乐观锁）、`FlowableNodeConfigService.selectByDesignCode`/`selectByDesignCodes`/`groupByDesignCode`（按 designCode 查询/分组节点配置）、`FlowableProcessDesignService.selectByDesignCode`（按 designCode 查设计）供 Rest 层复用，避免在 Rest 层内联拼查询
+13. **常量**：业务编码前缀（`apply_`/`flow_`/`flow_cat_`）、部署锁键前缀、空审批人占位符（`-`）、审批人类型统一引用 `FlowableConstants`，禁止散落字面量
 
 ## OA/HR 功能对照与规划
 
@@ -216,7 +218,7 @@ sh:
 | 1.2 | BPMN 导入/导出 | P2 | ✅ | 设计上传 BPMN XML 创建/修改；解析节点自动生成节点配置 |
 | 1.3 | 流程版本管理 | P0 | ✅ | design_version 多版本部署、remove-old-versions（cascade 可选） |
 | 1.4 | 流程分类管理 | P1 | ✅ | flowable_category 全套 CRUD + 部署时写入定义 category |
-| 1.5 | 条件分支（排他网关） | P0 | 🟡 | GATEWAY 节点类型已识别；条件表达式在 BPMN 内手工维护，管理端无可视化条件配置 |
+| 1.5 | 条件分支（排他网关） | P0 | 🟡 | GATEWAY 节点类型已识别；网关出边条件表达式已解析入库（condition_expr JSON，随 XML 更新）；管理端无可视化条件配置 |
 | 1.6 | 并行分支（并行网关） | P1 | ❌ | 未建模，无并行网关配置支持 |
 | 1.7 | 会签 | P0 | ❌ | 节点配置无审批策略（多实例）字段，单审批人模型 |
 | 1.8 | 或签 | P0 | ❌ | 同上 |
