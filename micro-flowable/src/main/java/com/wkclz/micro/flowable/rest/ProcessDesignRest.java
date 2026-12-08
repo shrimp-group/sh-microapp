@@ -221,10 +221,22 @@ public class ProcessDesignRest {
         FlowableProcessDesign design = getDesignOrThrow(req.getId());
         ProcessDefPageReq defReq = new ProcessDefPageReq();
         defReq.setKey(design.getDesignCode());
-        defReq.setCurrent(1L);
         defReq.setSize(FlowableConstants.DEF_PAGE_QUERY_SIZE);
-        List<ProcessDefPageResp> defs = flowableClient.getDefinition().page(defReq).getData().getRecords();
-        if (defs == null || defs.isEmpty()) {
+        // 按 total 循环分页拉取全量定义，单设计定义数超单页上限时清理不漏
+        List<ProcessDefPageResp> defs = new ArrayList<>();
+        while (true) {
+            defReq.setCurrent((long) (defs.size() / FlowableConstants.DEF_PAGE_QUERY_SIZE) + 1);
+            PageData<ProcessDefPageResp> page = flowableClient.getDefinition().page(defReq).getData();
+            List<ProcessDefPageResp> records = page.getRecords();
+            if (records == null || records.isEmpty()) {
+                break;
+            }
+            defs.addAll(records);
+            if (page.getTotal() == null || defs.size() >= page.getTotal()) {
+                break;
+            }
+        }
+        if (defs.isEmpty()) {
             log.info("无已部署版本，跳过清理: designCode={}", design.getDesignCode());
             return R.ok(0);
         }

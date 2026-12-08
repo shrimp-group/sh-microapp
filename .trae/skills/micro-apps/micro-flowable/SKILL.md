@@ -97,7 +97,9 @@ sh:
 - 透传端点：运行态数据（定义/实例/任务/历史）实时透传 sh-flowable-server，不在本地缓存
 - 审批意见：所有审批动作（通过/驳回/转办/委派/认领/撤回）均记录到本地 flowable_approval 表
 - 异常拦截：`FlowableClientAspect` 统一拦截 5 个 client 接口（`execution(* com.wkclz.flowable.client.flowable.*Client.*(..))`），失败/异常落库 flowable_error_log 并抛业务异常；ErrorType 按约定推导（GET → QUERY_ERROR；POST 且方法名 start 前缀 → START_ERROR；deploy、remove 前缀 → DEPLOY_ERROR；其余 POST → APPROVE_ERROR），新增 client 方法零标注自动归类
-- BPMN 解析：保存时先归一化 process id/name 为 designCode/designName，再解析 XML 自动生成节点配置；更新时仅 XML 变更才解析，按 nodeKey 差量同步（insertBatch + updateByIdSelective + deleteByIds，保留人工审批配置）；解析失败不阻塞保存，归一化校验失败会阻塞保存
+- BPMN 解析：保存时先归一化 process id/name 为 designCode/designName，再解析 XML 自动生成节点配置；更新时仅 XML 变更才解析，按 nodeKey 差量同步（insertBatch + updateByIdSelective + deleteByIds，保留人工审批配置）；解析失败不阻塞保存，归一化校验失败会阻塞保存。元素映射：StartEvent→START、UserTask→APPROVAL、SendTask→CC、Gateway→GATEWAY、EndEvent→END、其他活动→SERVICE、子流程/中间事件等→OTHER；连线不生成节点行，其条件并入 GATEWAY 行
+- 网关条件：flowable_node_config.condition_expr 存网关出边条件 JSON（flowId→表达式，按 XML 文档顺序）；随 XML 解析更新、人工不可编辑；条件移除后差量同步以空串清除；null/空串均视为无条件
+- 部署：按 designCode 设计级 RedisLock 串行（快速拒绝并发重复部署）；design_version 每次成功部署 +1；引擎返回 deployId/procDefId 缺失或回写乐观锁冲突均抛异常，保证本地状态一致
 - 流程分类：design.category 存分类编码；部署时经 normalizeCategory 将编码写入 BPMN `definitions targetNamespace`（引擎 ProcessDefinition.category 取自该属性）并透传部署分类，仅改写部署副本不回写设计表
 - design_version vs version：design_version 是设计版本号，version 是乐观锁字段，注意区分
 
