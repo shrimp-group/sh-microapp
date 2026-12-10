@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wkclz.micro.flowable.mapper.FlowableProcessMapper">
+
+    <select id="getProcessPage"
+            parameterType="com.wkclz.micro.flowable.bean.req.ProcessPageReq"
+            resultType="com.wkclz.micro.flowable.bean.resp.ProcessPageResp">
+        SELECT
+            p.*,
+            v.process_version,
+            v.status,
+            c.category_name
+        FROM
+            flowable_process p
+        LEFT JOIN
+            flowable_category c ON c.category_code = p.category AND c.deleted = 0
+        LEFT JOIN
+            flowable_process_version v ON v.deleted = 0 AND v.id = (
+                SELECT v2.id
+                FROM flowable_process_version v2
+                WHERE v2.process_code = p.process_code AND v2.deleted = 0
+                ORDER BY v2.process_version DESC
+                LIMIT 1
+            )
+        WHERE
+            p.deleted = 0
+            <if test="processCode != null"> AND p.process_code LIKE CONCAT('%', #{processCode}, '%') </if>
+            <if test="processName != null"> AND p.process_name LIKE CONCAT('%', #{processName}, '%') </if>
+            <if test="category != null"> AND p.category = #{category} </if>
+            <if test="status != null"> AND v.status = #{status} </if>
+        ORDER BY
+            p.sort, p.id DESC
+    </select>
+
+</mapper>

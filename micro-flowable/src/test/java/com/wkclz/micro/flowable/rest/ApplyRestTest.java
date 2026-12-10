@@ -12,7 +12,7 @@ import com.wkclz.flowable.client.flowable.ProcessInstanceClient;
 import com.wkclz.flowable.client.flowable.TaskClient;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
 import com.wkclz.micro.flowable.bean.entity.FlowableApply;
-import com.wkclz.micro.flowable.bean.entity.FlowableProcessDesign;
+import com.wkclz.micro.flowable.bean.entity.FlowableProcess;
 import com.wkclz.micro.flowable.bean.enums.ApplyStatus;
 import com.wkclz.micro.flowable.bean.req.ApplyCreateReq;
 import com.wkclz.micro.flowable.bean.req.ApplyPageReq;
@@ -22,7 +22,7 @@ import com.wkclz.micro.flowable.bean.resp.ApplyPageResp;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
-import com.wkclz.micro.flowable.service.FlowableProcessDesignService;
+import com.wkclz.micro.flowable.service.FlowableProcessService;
 import com.wkclz.core.identity.IdentityContext;
 import com.wkclz.redis.helper.RedisIdGenerator;
 import com.wkclz.web.bean.IdReq;
@@ -65,7 +65,7 @@ class ApplyRestTest {
     @Mock
     private FlowableApplyService applyService;
     @Mock
-    private FlowableProcessDesignService designService;
+    private FlowableProcessService processService;
     @Mock
     private FlowableNodeConfigService nodeConfigService;
     @Mock
@@ -76,15 +76,15 @@ class ApplyRestTest {
 
     private MockedStatic<IdentityContext> identity;
 
-    private FlowableProcessDesign design;
+    private FlowableProcess process;
 
     @BeforeEach
     void setUp() {
         FlowableClient client = new FlowableClient(null, null, instanceClient, taskClient, null);
         ReflectionTestUtils.setField(rest, "flowableClient", client);
-        design = new FlowableProcessDesign();
-        design.setDesignCode("flow_1");
-        design.setDesignName("请假流程");
+        process = new FlowableProcess();
+        process.setProcessCode("flow_1");
+        process.setProcessName("请假流程");
     }
 
     private void openIdentity() {
@@ -145,7 +145,7 @@ class ApplyRestTest {
     @Test
     void createShouldThrowWhenDesignMissing() {
         openIdentity();
-        when(designService.selectByDesignCode("flow_1")).thenReturn(null);
+        when(processService.selectByProcessCode("flow_1")).thenReturn(null);
 
         assertThrows(ValidationException.class, () -> rest.create(createReq()));
         verify(applyService, never()).insert(any(FlowableApply.class));
@@ -154,7 +154,7 @@ class ApplyRestTest {
     @Test
     void createShouldStartProcessAndFillInstance() {
         openIdentity();
-        when(designService.selectByDesignCode("flow_1")).thenReturn(design);
+        when(processService.selectByProcessCode("flow_1")).thenReturn(process);
         when(redisIdGenerator.generateIdWithPrefix(FlowableConstants.APPLY_CODE_PREFIX)).thenReturn("apply_1");
         when(applyService.insert(any(FlowableApply.class))).thenAnswer(inv -> {
             FlowableApply arg = inv.getArgument(0);
@@ -177,7 +177,7 @@ class ApplyRestTest {
     @Test
     void createShouldContinueWhenApprovalRecordFailed() {
         openIdentity();
-        when(designService.selectByDesignCode("flow_1")).thenReturn(design);
+        when(processService.selectByProcessCode("flow_1")).thenReturn(process);
         when(redisIdGenerator.generateIdWithPrefix(FlowableConstants.APPLY_CODE_PREFIX)).thenReturn("apply_1");
         when(applyService.insert(any(FlowableApply.class))).thenAnswer(inv -> {
             FlowableApply arg = inv.getArgument(0);
@@ -224,7 +224,7 @@ class ApplyRestTest {
         assembly.setTasks(List.of(task));
         doReturn(R.ok(List.of(assembly))).when(taskClient).activeTaskList(any(ProcInsIdsReq.class));
 
-        when(nodeConfigService.groupByDesignCode(any())).thenReturn(java.util.Map.of());
+        when(nodeConfigService.groupByProcessCode(any())).thenReturn(java.util.Map.of());
         when(nodeConfigService.calcAssigneeText(any(), any(), any(), any())).thenReturn("U9");
 
         R<PageData<ApplyPageResp>> result = rest.page(new ApplyPageReq());
@@ -245,7 +245,7 @@ class ApplyRestTest {
         R<PageData<ApplyPageResp>> result = rest.page(new ApplyPageReq());
 
         assertEquals(null, result.getData().getRecords().get(0).getCurrentNodeName());
-        verify(nodeConfigService, never()).groupByDesignCode(any());
+        verify(nodeConfigService, never()).groupByProcessCode(any());
     }
 
     @Test
@@ -261,7 +261,7 @@ class ApplyRestTest {
         assembly.setCurrentNodeName("部门审批");
         assembly.setTasks(List.of());
         doReturn(R.ok(List.of(assembly))).when(taskClient).activeTaskList(any(ProcInsIdsReq.class));
-        when(nodeConfigService.groupByDesignCode(any())).thenReturn(java.util.Map.of());
+        when(nodeConfigService.groupByProcessCode(any())).thenReturn(java.util.Map.of());
 
         R<PageData<ApplyPageResp>> result = rest.page(new ApplyPageReq());
 
@@ -293,7 +293,7 @@ class ApplyRestTest {
         assembly.setTasks(new java.util.ArrayList<>());
         doReturn(R.ok(List.of(assembly))).when(taskClient).activeTaskList(any(ProcInsIdsReq.class));
 
-        when(nodeConfigService.groupByDesignCode(any())).thenReturn(java.util.Map.of());
+        when(nodeConfigService.groupByProcessCode(any())).thenReturn(java.util.Map.of());
 
         openIdentity();
         R<ApplyInfoResp> result = rest.info(idReq(1L));
@@ -306,7 +306,7 @@ class ApplyRestTest {
     @Test
     void createDraftShouldThrowWhenDesignMissing() {
         openIdentity();
-        when(designService.selectByDesignCode("flow_1")).thenReturn(null);
+        when(processService.selectByProcessCode("flow_1")).thenReturn(null);
 
         assertThrows(ValidationException.class, () -> rest.createDraft(createReq()));
     }
@@ -314,7 +314,7 @@ class ApplyRestTest {
     @Test
     void createDraftShouldSaveWithDraftStatus() {
         openIdentity();
-        when(designService.selectByDesignCode("flow_1")).thenReturn(design);
+        when(processService.selectByProcessCode("flow_1")).thenReturn(process);
         when(redisIdGenerator.generateIdWithPrefix(FlowableConstants.APPLY_CODE_PREFIX)).thenReturn("apply_2");
         when(applyService.insert(any(FlowableApply.class))).thenAnswer(inv -> {
             FlowableApply arg = inv.getArgument(0);
@@ -358,7 +358,7 @@ class ApplyRestTest {
     void submitShouldThrowWhenDesignMissing() {
         openIdentity();
         when(applyService.selectById(1L)).thenReturn(apply(1L, ApplyStatus.DRAFT.name(), null));
-        when(designService.selectByDesignCode("flow_1")).thenReturn(null);
+        when(processService.selectByProcessCode("flow_1")).thenReturn(null);
 
         assertThrows(ValidationException.class, () -> rest.submit(idReq(1L)));
     }
@@ -367,7 +367,7 @@ class ApplyRestTest {
     void submitShouldStartProcessAndRun() {
         openIdentity();
         when(applyService.selectById(1L)).thenReturn(apply(1L, ApplyStatus.DRAFT.name(), null));
-        when(designService.selectByDesignCode("flow_1")).thenReturn(design);
+        when(processService.selectByProcessCode("flow_1")).thenReturn(process);
         when(instanceClient.start(any(com.wkclz.flowable.client.bean.req.ProcessStartReq.class))).thenReturn(startResult());
 
         R<ApplyCreateResp> result = rest.submit(idReq(1L));

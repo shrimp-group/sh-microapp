@@ -7,14 +7,15 @@ public interface Route {
 
     String PREFIX = "/micro-flowable";
 
-    // 管理端 - 流程设计
-    String ADMIN_DESIGN_PAGE = "/admin/design/page";
-    String ADMIN_DESIGN_INFO = "/admin/design/info";
-    String ADMIN_DESIGN_CREATE = "/admin/design/create";
-    String ADMIN_DESIGN_UPDATE = "/admin/design/update";
-    String ADMIN_DESIGN_REMOVE = "/admin/design/remove";
-    String ADMIN_DESIGN_DEPLOY = "/admin/design/deploy";
-    String ADMIN_DESIGN_REMOVE_OLD_VERSIONS = "/admin/design/remove-old-versions";
+    // 管理端 - 流程管理
+    String ADMIN_PROCESS_PAGE = "/admin/process/page";
+    String ADMIN_PROCESS_INFO = "/admin/process/info";
+    String ADMIN_PROCESS_CREATE = "/admin/process/create";
+    String ADMIN_PROCESS_UPDATE = "/admin/process/update";
+    String ADMIN_PROCESS_REMOVE = "/admin/process/remove";
+    String ADMIN_PROCESS_DEPLOY = "/admin/process/deploy";
+    String ADMIN_PROCESS_REMOVE_OLD_VERSIONS = "/admin/process/remove-old-versions";
+    String ADMIN_PROCESS_VERSION_LIST = "/admin/process/version/list";
 
     // 管理端 - 节点配置
     String ADMIN_NODE_LIST = "/admin/node/list";

@@ -5,13 +5,13 @@ import com.wkclz.core.base.R;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
 import com.wkclz.micro.flowable.bean.entity.FlowableCategory;
-import com.wkclz.micro.flowable.bean.entity.FlowableProcessDesign;
+import com.wkclz.micro.flowable.bean.entity.FlowableProcess;
 import com.wkclz.micro.flowable.bean.req.CategoryCreateReq;
 import com.wkclz.micro.flowable.bean.req.CategoryPageReq;
 import com.wkclz.micro.flowable.bean.req.CategoryUpdateReq;
 import com.wkclz.micro.flowable.bean.resp.CategoryResp;
 import com.wkclz.micro.flowable.service.FlowableCategoryService;
-import com.wkclz.micro.flowable.service.FlowableProcessDesignService;
+import com.wkclz.micro.flowable.service.FlowableProcessService;
 import com.wkclz.redis.helper.RedisIdGenerator;
 import com.wkclz.web.bean.RemoveReq;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,7 +42,7 @@ class FlowableCategoryRestTest {
     @Mock
     private FlowableCategoryService categoryService;
     @Mock
-    private FlowableProcessDesignService designService;
+    private FlowableProcessService processService;
 
     @InjectMocks
     private FlowableCategoryRest rest;
@@ -167,9 +167,9 @@ class FlowableCategoryRestTest {
     }
 
     @Test
-    void removeShouldThrowWhenReferencedByDesign() {
+    void removeShouldThrowWhenReferencedByProcess() {
         when(categoryService.selectById(1L)).thenReturn(category);
-        when(designService.selectByEntity(any(FlowableProcessDesign.class))).thenReturn(List.of(new FlowableProcessDesign()));
+        when(processService.selectByEntity(any(FlowableProcess.class))).thenReturn(List.of(new FlowableProcess()));
         RemoveReq req = new RemoveReq();
         req.setId(1L);
 
@@ -179,7 +179,7 @@ class FlowableCategoryRestTest {
     @Test
     void removeShouldDeleteWhenNotReferenced() {
         when(categoryService.selectById(1L)).thenReturn(category);
-        when(designService.selectByEntity(any(FlowableProcessDesign.class))).thenReturn(List.of());
+        when(processService.selectByEntity(any(FlowableProcess.class))).thenReturn(List.of());
         when(categoryService.deleteById(any(FlowableCategory.class))).thenReturn(1);
         RemoveReq req = new RemoveReq();
         req.setId(1L);

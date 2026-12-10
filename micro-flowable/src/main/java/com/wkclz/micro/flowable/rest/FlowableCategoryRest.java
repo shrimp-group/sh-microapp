@@ -5,13 +5,13 @@ import com.wkclz.core.base.R;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
 import com.wkclz.micro.flowable.bean.entity.FlowableCategory;
-import com.wkclz.micro.flowable.bean.entity.FlowableProcessDesign;
+import com.wkclz.micro.flowable.bean.entity.FlowableProcess;
 import com.wkclz.micro.flowable.bean.req.CategoryCreateReq;
 import com.wkclz.micro.flowable.bean.req.CategoryPageReq;
 import com.wkclz.micro.flowable.bean.req.CategoryUpdateReq;
 import com.wkclz.micro.flowable.bean.resp.CategoryResp;
 import com.wkclz.micro.flowable.service.FlowableCategoryService;
-import com.wkclz.micro.flowable.service.FlowableProcessDesignService;
+import com.wkclz.micro.flowable.service.FlowableProcessService;
 import com.wkclz.redis.helper.RedisIdGenerator;
 import com.wkclz.tool.utils.BeanUtil;
 import com.wkclz.web.bean.RemoveReq;
@@ -42,7 +42,7 @@ public class FlowableCategoryRest {
     @Resource
     private FlowableCategoryService categoryService;
     @Resource
-    private FlowableProcessDesignService designService;
+    private FlowableProcessService processService;
 
     @Operation(summary = "1.分类-分页查询")
     @GetMapping(Route.ADMIN_CATEGORY_PAGE)
@@ -115,10 +115,10 @@ public class FlowableCategoryRest {
         if (DEFAULT_CATEGORY_CODE.equals(category.getCategoryCode())) {
             throw ValidationException.of("默认分类不允许删除");
         }
-        FlowableProcessDesign ref = new FlowableProcessDesign();
+        FlowableProcess ref = new FlowableProcess();
         ref.setCategory(category.getCategoryCode());
-        if (!designService.selectByEntity(ref).isEmpty()) {
-            throw ValidationException.of("分类已被流程设计引用，无法删除");
+        if (!processService.selectByEntity(ref).isEmpty()) {
+            throw ValidationException.of("分类已被流程引用，无法删除");
         }
         FlowableCategory del = new FlowableCategory();
         del.setId(req.getId());

@@ -6,8 +6,8 @@ import lombok.Data;
 
 @Data
 @Schema(description = "流程部署请求")
-public class DesignDeployReq {
+public class ProcessDeployReq {
     @NotNull(message = "id 不能为空")
-    @Schema(description = "设计 ID")
+    @Schema(description = "流程主表 ID")
     private Long id;
 }

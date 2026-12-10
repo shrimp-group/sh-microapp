@@ -11,25 +11,39 @@
             flowable_node_config
         WHERE
             deleted = 0
-            <if test="designCode != null"> AND design_code = #{designCode} </if>
+            AND process_code = #{processCode}
+            AND process_version = #{processVersion}
             <if test="tenantCode != null"> AND tenant_code = #{tenantCode} </if>
         ORDER BY
             sort ASC, id ASC
     </select>
 
-    <select id="selectByDesignCodes" resultType="com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig">
+    <!-- 运行态审批人回填：按流程编码取最新已发布版本（含 DISABLED，排除草稿）的节点配置 -->
+    <select id="selectLatestPublishedByProcessCodes" resultType="com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig">
         SELECT
-            *
+            n.*
         FROM
-            flowable_node_config
+            flowable_node_config n
+        JOIN (
+            SELECT
+                v.process_code,
+                MAX(v.process_version) AS max_version
+            FROM
+                flowable_process_version v
+            WHERE
+                v.deleted = 0
+                AND v.status != 'DRAFT'
+            GROUP BY
+                v.process_code
+        ) mv ON mv.process_code = n.process_code AND mv.max_version = n.process_version
         WHERE
-            deleted = 0
-            AND design_code IN
-            <foreach collection="designCodes" item="item" open="(" separator="," close=")">
+            n.deleted = 0
+            AND n.process_code IN
+            <foreach collection="processCodes" item="item" open="(" separator="," close=")">
                 #{item}
             </foreach>
         ORDER BY
-            sort ASC, id ASC
+            n.sort ASC, n.id ASC
     </select>
 
 </mapper>

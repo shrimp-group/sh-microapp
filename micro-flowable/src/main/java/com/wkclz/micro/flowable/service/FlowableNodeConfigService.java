@@ -35,21 +35,22 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
     /**
      * 解析 BPMN XML 并与存量节点配置差量同步：按 nodeKey 对比，新增缺失节点、
      * 删除多余节点、更新名称/类型/顺序/网关条件变更的节点（保留人工审批配置 assigneeType/assigneeValue/formFields）。
-     * 事务内执行 insertBatch + updateByIdSelective + deleteByIds（同 micro-dict 差量同步模式）。
+     * 节点行按 (processCode, processVersion) 挂载。事务内执行 insertBatch + updateByIdSelective + deleteByIds
+     * （同 micro-dict 差量同步模式）。
      * 使用 Flowable BPMN Model API（flowable-bpmn-model 由 sh-flowable-client 传递依赖引入）。
-     * 若解析失败仅记录日志，不阻塞设计保存。
+     * 若解析失败仅记录日志，不阻塞流程保存。
      */
-    public void syncFromXml(String designCode, String xmlContent) {
+    public void syncFromXml(String processCode, Integer processVersion, String xmlContent) {
         List<FlowableNodeConfig> parsedNodes;
         try {
             parsedNodes = parseNodes(xmlContent);
         } catch (Exception e) {
-            log.warn("解析 BPMN XML 失败，跳过节点差量同步: designCode={}", designCode, e);
+            log.warn("解析 BPMN XML 失败，跳过节点差量同步: processCode={}, processVersion={}", processCode, processVersion, e);
             return;
         }
-        log.info("节点配置差量同步开始: designCode={}, xmlNodes={}", designCode, parsedNodes.size());
+        log.info("节点配置差量同步开始: processCode={}, processVersion={}, xmlNodes={}", processCode, processVersion, parsedNodes.size());
 
-        Map<String, FlowableNodeConfig> oldMap = selectByDesignCode(designCode).stream()
+        Map<String, FlowableNodeConfig> oldMap = selectByProcessCodeAndVersion(processCode, processVersion).stream()
                 .filter(n -> n.getNodeKey() != null)
                 .collect(Collectors.toMap(FlowableNodeConfig::getNodeKey, n -> n, (a, b) -> a));
 
@@ -60,7 +61,8 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             parsedKeys.add(parsed.getNodeKey());
             FlowableNodeConfig old = oldMap.get(parsed.getNodeKey());
             if (old == null) {
-                parsed.setDesignCode(designCode);
+                parsed.setProcessCode(processCode);
+                parsed.setProcessVersion(processVersion);
                 // insertBatch 空值也显式插入，NOT NULL 列 sort 需给定默认值
                 parsed.setSort(0);
                 inserts.add(parsed);
@@ -101,7 +103,8 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             updateByIdSelective(update);
         }
         deleteByIdList(deleteIds);
-        log.info("节点配置差量同步完成: designCode={}, 新增={}, 更新={}, 删除={}", designCode, inserts.size(), updates.size(), deleteIds.size());
+        log.info("节点配置差量同步完成: processCode={}, processVersion={}, 新增={}, 更新={}, 删除={}",
+                processCode, processVersion, inserts.size(), updates.size(), deleteIds.size());
     }
 
     /**
@@ -118,9 +121,12 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
         return value == null || value.isEmpty();
     }
 
-    public void deleteByDesignCode(String designCode) {
-        log.info("删除设计全部节点配置: designCode={}", designCode);
-        List<Long> ids = selectByDesignCode(designCode).stream()
+    /** 删除流程全部版本的全部节点配置（流程删除时级联） */
+    public void deleteByProcessCode(String processCode) {
+        log.info("删除流程全部节点配置: processCode={}", processCode);
+        FlowableNodeConfig param = new FlowableNodeConfig();
+        param.setProcessCode(processCode);
+        List<Long> ids = selectByEntity(param).stream()
                 .map(BaseEntity::getId)
                 .toList();
         deleteByIdList(ids);
@@ -136,10 +142,47 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
         deleteByIds(delParam);
     }
 
-    public List<FlowableNodeConfig> selectByDesignCode(String designCode) {
+    /** 查询指定版本的节点配置（按 sort, id 升序） */
+    public List<FlowableNodeConfig> selectByProcessCodeAndVersion(String processCode, Integer processVersion) {
         FlowableNodeConfig param = new FlowableNodeConfig();
-        param.setDesignCode(designCode);
-        return selectByEntity(param);
+        param.setProcessCode(processCode);
+        param.setProcessVersion(processVersion);
+        return getNodeConfigList(param);
+    }
+
+    /**
+     * 复制指定版本的节点配置到目标版本（新草稿创建时从最新已发布版本继承人工审批配置），
+     * 目标版本已有配置时不复制（幂等保护）
+     */
+    public void copyToVersion(String processCode, Integer fromVersion, Integer toVersion) {
+        List<FlowableNodeConfig> existing = selectByProcessCodeAndVersion(processCode, toVersion);
+        if (!existing.isEmpty()) {
+            log.info("目标版本节点配置已存在，跳过复制: processCode={}, toVersion={}", processCode, toVersion);
+            return;
+        }
+        List<FlowableNodeConfig> source = selectByProcessCodeAndVersion(processCode, fromVersion);
+        if (source.isEmpty()) {
+            log.info("来源版本无节点配置，跳过复制: processCode={}, fromVersion={}", processCode, fromVersion);
+            return;
+        }
+        List<FlowableNodeConfig> copies = new ArrayList<>();
+        for (FlowableNodeConfig node : source) {
+            FlowableNodeConfig copy = new FlowableNodeConfig();
+            copy.setProcessCode(node.getProcessCode());
+            copy.setProcessVersion(toVersion);
+            copy.setNodeKey(node.getNodeKey());
+            copy.setNodeName(node.getNodeName());
+            copy.setNodeType(node.getNodeType());
+            copy.setConditionExpr(node.getConditionExpr());
+            copy.setAssigneeType(node.getAssigneeType());
+            copy.setAssigneeValue(node.getAssigneeValue());
+            copy.setFormFields(node.getFormFields());
+            copy.setOrderNum(node.getOrderNum());
+            copy.setSort(0);
+            copies.add(copy);
+        }
+        insertBatch(copies);
+        log.info("节点配置复制完成: processCode={}, fromVersion={}, toVersion={}, rows={}", processCode, fromVersion, toVersion, copies.size());
     }
 
     /** 自定义 SQL：按 sort, id 升序 */
@@ -147,22 +190,24 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
         return mapper.getNodeConfigList(entity);
     }
 
-    // 按设计编码批量查询节点配置，入参为空返回空列表
-    public List<FlowableNodeConfig> selectByDesignCodes(Collection<String> designCodes) {
-        if (designCodes == null || designCodes.isEmpty()) {
+    /**
+     * 运行态审批人回填：按流程编码批量查询最新已发布版本（含 DISABLED，排除草稿）的节点配置，入参为空返回空列表
+     */
+    public List<FlowableNodeConfig> selectLatestPublishedByProcessCodes(Collection<String> processCodes) {
+        if (processCodes == null || processCodes.isEmpty()) {
             return Collections.emptyList();
         }
-        return mapper.selectByDesignCodes(designCodes);
+        return mapper.selectLatestPublishedByProcessCodes(processCodes);
     }
 
-    /** 按 designCode 分组节点配置（designCode 为空的节点跳过），供任务/申请列表回填审批人时复用 */
-    public Map<String, List<FlowableNodeConfig>> groupByDesignCode(Collection<String> designCodes) {
+    /** 按流程编码分组最新已发布版本节点配置（供任务/申请列表回填审批人时复用） */
+    public Map<String, List<FlowableNodeConfig>> groupByProcessCode(Collection<String> processCodes) {
         Map<String, List<FlowableNodeConfig>> nodeMap = new HashMap<>();
-        for (FlowableNodeConfig node : selectByDesignCodes(designCodes)) {
-            if (node.getDesignCode() == null) {
+        for (FlowableNodeConfig node : selectLatestPublishedByProcessCodes(processCodes)) {
+            if (node.getProcessCode() == null) {
                 continue;
             }
-            nodeMap.computeIfAbsent(node.getDesignCode(), k -> new ArrayList<>()).add(node);
+            nodeMap.computeIfAbsent(node.getProcessCode(), k -> new ArrayList<>()).add(node);
         }
         return nodeMap;
     }

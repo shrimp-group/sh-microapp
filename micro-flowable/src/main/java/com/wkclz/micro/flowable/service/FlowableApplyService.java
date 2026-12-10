@@ -26,18 +26,18 @@ public class FlowableApplyService extends BaseService<FlowableApply, FlowableApp
         return mapper.selectInfoById(id);
     }
 
-    public ApplyPageResp selectByProcInsIdWithDesign(String procInsId) {
+    public ApplyPageResp selectByProcInsIdWithProcess(String procInsId) {
         if (procInsId == null || procInsId.isEmpty()) {
             return null;
         }
-        return mapper.selectByProcInsIdWithDesign(procInsId);
+        return mapper.selectByProcInsIdWithProcess(procInsId);
     }
 
-    public List<ApplyPageResp> selectByProcInsIdsWithDesign(Collection<String> procInsIds) {
+    public List<ApplyPageResp> selectByProcInsIdsWithProcess(Collection<String> procInsIds) {
         if (procInsIds == null || procInsIds.isEmpty()) {
             return Collections.emptyList();
         }
-        return mapper.selectByProcInsIdsWithDesign(procInsIds);
+        return mapper.selectByProcInsIdsWithProcess(procInsIds);
     }
 
     // 按申请单号批量查询，入参为空返回空列表

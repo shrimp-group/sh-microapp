@@ -140,15 +140,15 @@ class FlowableTaskRestTest {
         R<PageData<TaskPageResp>> result = rest.todoPage(new TaskPageReq());
 
         assertEquals(null, result.getData());
-        verify(applyService, never()).selectByProcInsIdsWithDesign(anyCollection());
+        verify(applyService, never()).selectByProcInsIdsWithProcess(anyCollection());
     }
 
     @Test
     void todoPageShouldFillBusinessInfo() {
         PageData<TaskPageResp> page = PageData.of(List.of(taskPageResp("PI1")), 1L);
         org.mockito.Mockito.doReturn(R.ok(page)).when(taskClient).todoPage(any(TaskPageReq.class));
-        when(applyService.selectByProcInsIdsWithDesign(anyCollection())).thenReturn(List.of(applyPageResp("PI1")));
-        when(nodeConfigService.groupByDesignCode(any())).thenReturn(Map.of());
+        when(applyService.selectByProcInsIdsWithProcess(anyCollection())).thenReturn(List.of(applyPageResp("PI1")));
+        when(nodeConfigService.groupByProcessCode(any())).thenReturn(Map.of());
         when(nodeConfigService.calcAssigneeText(any(), any(), any(), any())).thenReturn("U9");
 
         R<PageData<TaskPageResp>> result = rest.todoPage(new TaskPageReq());
@@ -164,7 +164,7 @@ class FlowableTaskRestTest {
     void todoPageShouldSkipRowWhenApplyMissing() {
         PageData<TaskPageResp> page = PageData.of(List.of(taskPageResp("PI1"), taskPageResp("PI2")), 2L);
         org.mockito.Mockito.doReturn(R.ok(page)).when(taskClient).todoPage(any(TaskPageReq.class));
-        when(applyService.selectByProcInsIdsWithDesign(anyCollection())).thenReturn(List.of());
+        when(applyService.selectByProcInsIdsWithProcess(anyCollection())).thenReturn(List.of());
 
         R<PageData<TaskPageResp>> result = rest.todoPage(new TaskPageReq());
 
@@ -176,8 +176,8 @@ class FlowableTaskRestTest {
         openIdentity();
         PageData<TaskPageResp> page = PageData.of(List.of(taskPageResp("PI1")), 1L);
         org.mockito.Mockito.doReturn(R.ok(page)).when(taskClient).donePage(any(TaskPageReq.class));
-        when(applyService.selectByProcInsIdsWithDesign(anyCollection())).thenReturn(List.of(applyPageResp("PI1")));
-        when(nodeConfigService.groupByDesignCode(any())).thenReturn(Map.of());
+        when(applyService.selectByProcInsIdsWithProcess(anyCollection())).thenReturn(List.of(applyPageResp("PI1")));
+        when(nodeConfigService.groupByProcessCode(any())).thenReturn(Map.of());
         when(nodeConfigService.calcAssigneeText(any(), any(), any(), any()))
                 .thenReturn(FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER);
 
@@ -211,7 +211,7 @@ class FlowableTaskRestTest {
     @Test
     void taskInfoShouldFillDefinitionAndBusinessKey() {
         stubTaskInfo(taskResp());
-        when(applyService.selectByProcInsIdWithDesign("PI1")).thenReturn(applyPageResp("PI1"));
+        when(applyService.selectByProcInsIdWithProcess("PI1")).thenReturn(applyPageResp("PI1"));
 
         R<TaskResp> result = rest.taskInfo(new TaskIdReq());
 

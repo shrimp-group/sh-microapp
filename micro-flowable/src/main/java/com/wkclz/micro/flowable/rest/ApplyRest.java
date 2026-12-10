@@ -13,7 +13,7 @@ import com.wkclz.flowable.client.config.FlowableClient;
 import com.wkclz.micro.flowable.bean.entity.FlowableApply;
 import com.wkclz.micro.flowable.bean.entity.FlowableApproval;
 import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
-import com.wkclz.micro.flowable.bean.entity.FlowableProcessDesign;
+import com.wkclz.micro.flowable.bean.entity.FlowableProcess;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
 import com.wkclz.micro.flowable.bean.enums.ApplyStatus;
 import com.wkclz.micro.flowable.bean.enums.ApprovalAction;
@@ -25,7 +25,7 @@ import com.wkclz.micro.flowable.bean.resp.ApplyPageResp;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
-import com.wkclz.micro.flowable.service.FlowableProcessDesignService;
+import com.wkclz.micro.flowable.service.FlowableProcessService;
 import com.wkclz.redis.helper.RedisIdGenerator;
 import com.wkclz.tool.utils.BeanUtil;
 import com.wkclz.web.bean.IdReq;
@@ -62,7 +62,7 @@ public class ApplyRest {
     @Resource
     private FlowableApplyService applyService;
     @Resource
-    private FlowableProcessDesignService designService;
+    private FlowableProcessService processService;
     @Resource
     private FlowableNodeConfigService nodeConfigService;
     @Resource
@@ -75,10 +75,10 @@ public class ApplyRest {
         String userCode = IdentityContext.getUserCode();
         log.info("发起流程申请: designCode={}, user={}", req.getDesignCode(), userCode);
 
-        // 查询设计
-        FlowableProcessDesign design = designService.selectByDesignCode(req.getDesignCode());
-        if (design == null) {
-            throw ValidationException.of("流程设计不存在: {}", req.getDesignCode());
+        // 查询流程
+        FlowableProcess process = processService.selectByProcessCode(req.getDesignCode());
+        if (process == null) {
+            throw ValidationException.of("流程不存在: {}", req.getDesignCode());
         }
 
         // 创建申请单
@@ -87,7 +87,7 @@ public class ApplyRest {
 
         // 启动流程
         ProcessStartReq startReq = new ProcessStartReq();
-        startReq.setDefinitionKey(design.getDesignCode());
+        startReq.setDefinitionKey(process.getProcessCode());
         startReq.setBusinessKey(applyCode);
         startReq.setVariables(req.getVariables());
 
@@ -135,9 +135,9 @@ public class ApplyRest {
     @PostMapping(Route.APPLY_CREATE_DRAFT)
     public R<ApplyCreateResp> createDraft(@Valid @RequestBody ApplyCreateReq req) {
         log.info("保存申请草稿: designCode={}, user={}", req.getDesignCode(), IdentityContext.getUserCode());
-        if (designService.selectByDesignCode(req.getDesignCode()) == null) {
-            log.warn("保存申请草稿失败, 流程设计不存在: designCode={}", req.getDesignCode());
-            throw ValidationException.of("流程设计不存在: {}", req.getDesignCode());
+        if (processService.selectByProcessCode(req.getDesignCode()) == null) {
+            log.warn("保存申请草稿失败, 流程不存在: designCode={}", req.getDesignCode());
+            throw ValidationException.of("流程不存在: {}", req.getDesignCode());
         }
         FlowableApply apply = createApply(req, ApplyStatus.DRAFT.name());
         ApplyCreateResp resp = new ApplyCreateResp();
@@ -163,13 +163,13 @@ public class ApplyRest {
             log.warn("提交申请草稿失败, 非本人申请单: id={}, startUser={}, user={}", req.getId(), apply.getStartUserId(), userCode);
             throw ValidationException.of("无权操作他人申请单");
         }
-        FlowableProcessDesign design = designService.selectByDesignCode(apply.getDesignCode());
-        if (design == null) {
-            log.warn("提交申请草稿失败, 流程设计不存在: designCode={}", apply.getDesignCode());
-            throw ValidationException.of("流程设计不存在: {}", apply.getDesignCode());
+        FlowableProcess process = processService.selectByProcessCode(apply.getDesignCode());
+        if (process == null) {
+            log.warn("提交申请草稿失败, 流程不存在: designCode={}", apply.getDesignCode());
+            throw ValidationException.of("流程不存在: {}", apply.getDesignCode());
         }
         ProcessStartReq startReq = new ProcessStartReq();
-        startReq.setDefinitionKey(design.getDesignCode());
+        startReq.setDefinitionKey(process.getProcessCode());
         startReq.setBusinessKey(apply.getApplyCode());
         startReq.setVariables(null);
         R<ProcessInstanceResp> result = flowableClient.getInstance().start(startReq);
@@ -243,14 +243,14 @@ public class ApplyRest {
         Map<String, InstanceActiveTaskResp> assemblyMap = assemblies.stream()
                 .filter(a -> a.getProcessInstanceId() != null)
                 .collect(Collectors.toMap(InstanceActiveTaskResp::getProcessInstanceId, a -> a, (a, b) -> a));
-        Set<String> designCodes = new HashSet<>();
+        Set<String> processCodes = new HashSet<>();
         for (ApplyPageResp row : rows) {
             if (assemblyMap.containsKey(row.getProcInsId())
                     && row.getDesignCode() != null && !row.getDesignCode().isEmpty()) {
-                designCodes.add(row.getDesignCode());
+                processCodes.add(row.getDesignCode());
             }
         }
-        Map<String, List<FlowableNodeConfig>> nodeMap = nodeConfigService.groupByDesignCode(designCodes);
+        Map<String, List<FlowableNodeConfig>> nodeMap = nodeConfigService.groupByProcessCode(processCodes);
         int filled = 0;
         for (ApplyPageResp row : rows) {
             InstanceActiveTaskResp assembly = assemblyMap.get(row.getProcInsId());

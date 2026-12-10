@@ -84,7 +84,7 @@ public class FlowableTaskRest {
         TaskResp resp = result.getData();
         // 引擎任务不直接返回流程定义名称，按流程实例 ID JOIN 设计表回填 definitionKey / definitionName
         if (resp != null && resp.getProcessInstanceId() != null) {
-            ApplyPageResp apply = applyService.selectByProcInsIdWithDesign(resp.getProcessInstanceId());
+            ApplyPageResp apply = applyService.selectByProcInsIdWithProcess(resp.getProcessInstanceId());
             if (apply != null) {
                 resp.setDefinitionKey(apply.getDesignCode());
                 resp.setDefinitionName(apply.getDesignName());
@@ -181,7 +181,7 @@ public class FlowableTaskRest {
     }
 
     /**
-     * 回填任务行业务信息：按流程实例 ID 批量反查申请单（JOIN 设计表），回填业务类型/摘要/流程名称，
+     * 回填任务行业务信息：按流程实例 ID 批量反查申请单（JOIN 流程表），回填业务类型/摘要/流程名称，
      * 处理人展示文本按审批人类型计算（引擎受理人优先）
      */
     private <T> void fillTaskInfo(PageData<T> page, java.util.function.Function<T, String> procInsIdGetter,
@@ -200,15 +200,15 @@ public class FlowableTaskRest {
                 procInsIds.add(procInsId);
             }
         }
-        Map<String, ApplyPageResp> applyMap = applyService.selectByProcInsIdsWithDesign(procInsIds).stream()
+        Map<String, ApplyPageResp> applyMap = applyService.selectByProcInsIdsWithProcess(procInsIds).stream()
                 .collect(Collectors.toMap(ApplyPageResp::getProcInsId, a -> a, (a, b) -> a));
-        Set<String> designCodes = new HashSet<>();
+        Set<String> processCodes = new HashSet<>();
         for (ApplyPageResp apply : applyMap.values()) {
             if (apply.getDesignCode() != null && !apply.getDesignCode().isEmpty()) {
-                designCodes.add(apply.getDesignCode());
+                processCodes.add(apply.getDesignCode());
             }
         }
-        Map<String, List<FlowableNodeConfig>> nodeMap = nodeConfigService.groupByDesignCode(designCodes);
+        Map<String, List<FlowableNodeConfig>> nodeMap = nodeConfigService.groupByProcessCode(processCodes);
         for (T row : page.getRecords()) {
             ApplyPageResp apply = applyMap.get(procInsIdGetter.apply(row));
             if (apply == null) {

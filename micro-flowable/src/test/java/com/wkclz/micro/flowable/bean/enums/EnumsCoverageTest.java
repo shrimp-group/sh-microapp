@@ -11,7 +11,7 @@ class EnumsCoverageTest {
 
     @Test
     void allEnumsShouldExposeValuesAndValueOf() {
-        assertEquals(5, NodeType.values().length);
+        assertEquals(7, NodeType.values().length);
         assertEquals(NodeType.APPROVAL, NodeType.valueOf("APPROVAL"));
 
         assertEquals(6, ApplyStatus.values().length);
@@ -20,8 +20,8 @@ class EnumsCoverageTest {
         assertEquals(7, ApprovalAction.values().length);
         assertEquals(ApprovalAction.SUBMIT, ApprovalAction.valueOf("SUBMIT"));
 
-        assertEquals(3, DesignStatus.values().length);
-        assertEquals(DesignStatus.DEPLOYED, DesignStatus.valueOf("DEPLOYED"));
+        assertEquals(3, ProcessVersionStatus.values().length);
+        assertEquals(ProcessVersionStatus.DEPLOYED, ProcessVersionStatus.valueOf("DEPLOYED"));
 
         assertEquals(5, ErrorType.values().length);
         assertEquals(ErrorType.QUERY_ERROR, ErrorType.valueOf("QUERY_ERROR"));

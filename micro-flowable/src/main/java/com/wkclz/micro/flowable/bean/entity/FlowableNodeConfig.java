@@ -10,8 +10,11 @@ import lombok.EqualsAndHashCode;
 @Schema(description = "节点配置")
 public class FlowableNodeConfig extends BaseEntity {
 
-    @Schema(description = "关联 process_design.design_code")
-    private String designCode;
+    @Schema(description = "关联 process.process_code")
+    private String processCode;
+
+    @Schema(description = "版本号（与 flowable_process_version 对应）")
+    private Integer processVersion;
 
     @Schema(description = "节点 ID（BPMN taskDefKey）")
     private String nodeKey;

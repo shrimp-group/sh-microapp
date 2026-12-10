@@ -13,8 +13,8 @@ micro-flowable 是 sh-microapp 微应用集合中的流程引擎对接模块，�
 
 ```
 micro-flowable（业务侧）
-  ├── 本地 6 张表（分类 1 + 设计态 2 + 业务态 2 + 异常 1）
-  ├── 管理端：设计 CRUD / 部署 / 节点配置 / 透传查询
+  ├── 本地 7 张表（分类 1 + 设计态 3（流程主表/版本表/节点配置） + 业务态 2 + 异常 1）
+  ├── 管理端：流程 CRUD / 部署 / 版本历史 / 节点配置 / 透传查询
   ├── 业务端：申请 / 待办已办 / 6 种审批动作 / 实例历史 / 审批意见
   └── 异常监控：AOP 拦截 client 调用 + 落库 + 查询/标记
         ↓ sh-flowable-client（HttpExchange 声明式 HTTP）
@@ -31,16 +31,16 @@ src/main/java/com/wkclz/micro/flowable/
 ├── bean/
 │   ├── constant/
 │   │   └── FlowableConstants.java       # 模块常量（业务编码前缀 apply_/flow_/flow_cat_、空审批人占位符、审批人类型）
-│   ├── entity/                          # 6 个实体（extends BaseEntity）
+│   ├── entity/                          # 7 个实体（extends BaseEntity）
 │   ├── enums/                           # 6 个枚举（@Getter + desc 风格）
 │   ├── req/                             # 18 个请求 Bean
-│   └── resp/                            # 11 个响应 Bean
+│   └── resp/                            # 12 个响应 Bean
 ├── config/
 │   └── FlowableErrorLogProperties.java  # 异常日志配置
-├── mapper/                              # 6 个 Mapper 接口
+├── mapper/                              # 7 个 Mapper 接口
 ├── rest/
-│   ├── Route.java                       # 路由常量（41 个端点）
-│   ├── ProcessDesignRest.java           # 管理端-设计管理（6 端点）
+│   ├── Route.java                       # 路由常量（42 个端点）
+│   ├── ProcessRest.java                 # 管理端-流程管理（8 端点，主表+版本表模型）
 │   ├── NodeConfigRest.java              # 管理端-节点配置（3 端点）
 │   ├── DefinitionPassthroughRest.java   # 管理端-透传查询（5 端点）
 │   ├── ApplyRest.java                   # 业务端-申请（3 端点）
@@ -49,7 +49,8 @@ src/main/java/com/wkclz/micro/flowable/
 │   ├── ErrorLogRest.java               # 异常监控（3 端点）
 │   └── FlowableCategoryRest.java       # 管理端-流程分类（5 端点）
 └── service/
-    ├── FlowableProcessDesignService.java
+    ├── FlowableProcessService.java
+    ├── FlowableProcessVersionService.java
     ├── FlowableNodeConfigService.java
     ├── FlowableApplyService.java
     ├── FlowableApprovalService.java
@@ -57,30 +58,34 @@ src/main/java/com/wkclz/micro/flowable/
     └── FlowableCategoryService.java
 
 src/main/resources/
-├── mapper/                              # 6 个 MyBatis XML
+├── mapper/                              # 7 个 MyBatis XML
 └── sql/
-    └── micro-flowable-ddl.sql           # 建表脚本（6 张表）
+    └── micro-flowable-ddl.sql           # 建表脚本（设计态 3 张表 + 存量库升级迁移语句）
 ```
 
 ## API 端点清单
 
-### 管理端 - 流程设计（ProcessDesignRest）
+### 管理端 - 流程管理（ProcessRest）
+
+> 主表 + 版本表模型（对齐 micro-dag）：一条流程一行主表，版本表一行一个版本；
+> 草稿版本号 = 最大已占用版本号 + 1（初始草稿 = 1），发布仅翻转状态（DRAFT → DEPLOYED）并回写 deployId/procDefId 到本版本行。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/micro-flowable/admin/design/create` | 3.流程设计-创建 |
-| GET | `/micro-flowable/admin/design/page` | 1.流程设计-分页查询 |
-| GET | `/micro-flowable/admin/design/info` | 2.流程设计-详情（含节点） |
-| POST | `/micro-flowable/admin/design/update` | 4.流程设计-修改 |
-| POST | `/micro-flowable/admin/design/remove` | 5.流程设计-删除 |
-| POST | `/micro-flowable/admin/design/deploy` | 6.流程设计-部署 |
-| POST | `/micro-flowable/admin/design/remove-old-versions` | 7.流程设计-清理旧版本 |
+| GET | `/micro-flowable/admin/process/page` | 1.流程-分页查询（一条流程一条记录，聚合最新版本号/状态） |
+| GET | `/micro-flowable/admin/process/info` | 2.流程-详情（主表+指定版本，缺省草稿优先、无草稿取最新已发布） |
+| POST | `/micro-flowable/admin/process/create` | 3.流程-创建（主表+初始草稿版本行） |
+| POST | `/micro-flowable/admin/process/update` | 4.流程-保存（主表字段走 version 乐观锁，草稿走 draftRowVersion 乐观锁；无草稿时从最新已发布版本继承） |
+| POST | `/micro-flowable/admin/process/remove` | 5.流程-删除（级联版本行+节点配置） |
+| POST | `/micro-flowable/admin/process/deploy` | 6.流程-部署（仅草稿；成功后状态翻转并回写部署信息） |
+| POST | `/micro-flowable/admin/process/remove-old-versions` | 7.流程-清理旧版本（引擎清理+本地对应版本行置 DISABLED） |
+| GET | `/micro-flowable/admin/process/version/list` | 8.流程-版本历史（按版本号降序） |
 
 ### 管理端 - 节点配置（NodeConfigRest）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/micro-flowable/admin/node/list` | 1.节点配置-列表 |
+| GET | `/micro-flowable/admin/node/list` | 1.节点配置-列表（processCode+processVersion，缺省草稿优先） |
 | GET | `/micro-flowable/admin/node/info` | 2.节点配置-详情 |
 | POST | `/micro-flowable/admin/node/update` | 3.节点配置-修改 |
 
@@ -172,8 +177,9 @@ sh:
 | 表名 | 说明 |
 |------|------|
 | `flowable_category` | 流程分类 |
-| `flowable_process_design` | 流程设计（设计态） |
-| `flowable_node_config` | 节点配置（设计态） |
+| `flowable_process` | 流程主表（一条流程一行，process_name 唯一持有处） |
+| `flowable_process_version` | 流程版本表（一行一个版本，XML 快照 + deployId/procDefId 回写本行） |
+| `flowable_node_config` | 节点配置（按 process_code + process_version 挂载，随版本快照） |
 | `flowable_apply` | 流程申请单（业务态） |
 | `flowable_approval` | 审批意见（业务态） |
 | `flowable_error_log` | 异常日志 |
@@ -191,15 +197,15 @@ sh:
 1. **透传端点**：运行态数据（定义/实例/任务/历史）全部实时透传 sh-flowable-server，不在本地缓存
 2. **审批意见**：所有审批动作（通过/驳回/转办/委派/认领/撤回）均记录到本地 `flowable_approval` 表
 3. **异常拦截**：`FlowableClientAspect` 切面统一拦截 5 个 client 接口调用（`execution(* com.wkclz.flowable.client.flowable.*Client.*(..))`），失败/异常时落库 `flowable_error_log` 并抛出业务异常；Rest 层直接注入 `FlowableClient` 裸调；ErrorType 由切面按约定推导（GET → QUERY_ERROR；POST 且方法名 start 前缀 → START_ERROR；deploy、remove 前缀 → DEPLOY_ERROR；其余 POST → APPROVE_ERROR），新增 client 方法零标注自动归类，破坏约定时调整 `resolveErrorType` 规则
-4. **BPMN 解析**：保存（创建/修改）时先归一化 process id/name 为 designCode/designName（仅改名未重传 XML 时同步回写存量 XML 的 process name），再解析 XML 自动生成节点配置；更新时仅 XML 变更才解析，并按 nodeKey 差量同步（事务内 insertBatch + updateByIdSelective + deleteByIds，保留人工审批配置），解析失败不阻塞保存（归一化校验失败会阻塞保存）。元素映射（`FlowableNodeConfigService#resolveNodeType`）：StartEvent→START、UserTask→APPROVAL、SendTask→CC、Gateway→GATEWAY、EndEvent→END、其他活动（Service/Script/BusinessRule/Receive/Manual/Task/CallActivity）→SERVICE、子流程/中间事件等→OTHER；连线（sequenceFlow）不生成节点行，其条件并入 GATEWAY 行
+4. **BPMN 解析**：保存（创建/修改）时先归一化 process id/name 为 processCode/processName（仅改名未重传 XML 时同步回写草稿 XML 的 process name），再解析 XML 自动生成节点配置；更新时仅 XML 变更才解析，并按 nodeKey 对 (processCode, processVersion) 差量同步（事务内 insertBatch + updateByIdSelective + deleteByIds，保留人工审批配置），解析失败不阻塞保存（归一化校验失败会阻塞保存）。元素映射（`FlowableNodeConfigService#resolveNodeType`）：StartEvent→START、UserTask→APPROVAL、SendTask→CC、Gateway→GATEWAY、EndEvent→END、其他活动（Service/Script/BusinessRule/Receive/Manual/Task/CallActivity）→SERVICE、子流程/中间事件等→OTHER；连线（sequenceFlow）不生成节点行，其条件并入 GATEWAY 行
 5. **网关条件**：`flowable_node_config.condition_expr` 存网关出边条件 JSON（`{"flow_id_1":"${amount>1000}"}`，按 XML 文档顺序，无条件出边不进 JSON）；仅 GATEWAY 行有值，随 XML 解析更新（非人工配置字段，人工不可编辑）；XML 移除条件后差量同步以空串清除（updateByIdSelective 不写 null）；前端约定 null/空串均视为无条件
-6. **乐观锁**：更新操作必须传 `version` 字段；设计更新/部署回写校验更新行数，冲突即抛业务异常
-7. **design_version vs version**：`design_version` 是设计版本号（创建=1，每次成功部署 +1，设计级部署计数），`version` 是乐观锁字段，注意区分
-8. **部署并发防护**：部署接口按 designCode 加设计级 RedisLock 串行（快速失败），防并发重复部署在引擎产生多余版本；部署回写前校验引擎返回 deployId/procDefId 缺失即抛异常，回写走乐观锁（冲突即抛），保证部署失败后本地状态一致
-9. **流程分类**：`flowable_process_design.category` 存分类编码（`flowable_category.category_code`）；设计分页经 SQL LEFT JOIN 直接返回 `categoryName`，详情按编码单查回填；部署时经 `FlowableProcessDesignService.normalizeCategory` 将分类编码写入 BPMN `definitions targetNamespace`（引擎 `ProcessDefinition.category` 固定取自该属性，`DeploymentBuilder.category` 仅写部署表），并经 `ProcessDeployReq.category` 透传部署分类，保证定义查询/分类过滤与设计分类一致；仅改写部署副本不回写设计表，分类为空时保持原命名空间
-10. **旧版本清理**：POST /admin/design/remove-old-versions 按 designCode 保留最大 version、删除旧版本部署；入参 cascade 可选：false（默认，保留已完结历史，旧版本存在运行实例时引擎拒绝）/ true（级联删除运行实例与全部历史）；透传 /admin/deploy/remove 固定 cascade=true 维持级联语义
+6. **乐观锁**：更新操作必须传 `version` 字段；流程保存为双乐观锁——主表字段（名称/分类）走主表 `version`，草稿内容（XML/formKey）走草稿版本行乐观锁 `draftRowVersion`；部署回写/版本停用校验更新行数，冲突即抛业务异常
+7. **process_version vs version**：`process_version` 是业务版本号（草稿 = 最大已占用版本号 + 1，初始 = 1；发布仅翻转状态 DRAFT→DEPLOYED，不做重挂；DISABLED 为旧版本清理后标记），`version` 是乐观锁字段，注意区分
+8. **部署并发防护**：部署接口按 processCode 加流程级 RedisLock 串行（快速失败），防并发重复部署在引擎产生多余版本；仅草稿行（status=DRAFT）可部署；部署回写前校验引擎返回 deployId/procDefId 缺失即抛异常，回写走乐观锁（冲突即抛），保证部署失败后本地状态一致
+9. **流程分类**：`flowable_process.category` 存分类编码（`flowable_category.category_code`）；流程分页经 SQL LEFT JOIN 直接返回 `categoryName`，详情按编码单查回填；部署时经 `FlowableProcessService.normalizeCategory` 将分类编码写入 BPMN `definitions targetNamespace`（引擎 `ProcessDefinition.category` 固定取自该属性，`DeploymentBuilder.category` 仅写部署表），并经 `ProcessDeployReq.category` 透传部署分类，保证定义查询/分类过滤与流程分类一致；仅改写部署副本不回写版本表，分类为空时保持原命名空间
+10. **旧版本清理**：POST /admin/process/remove-old-versions 按 processCode 保留引擎最大 version、删除旧版本部署，并将本地对应版本行（deployId 命中）置 DISABLED（本地 XML 快照保留不删行）；入参 cascade 可选：false（默认，保留已完结历史，旧版本存在运行实例时引擎拒绝）/ true（级联删除运行实例与全部历史）；透传 /admin/deploy/remove 固定 cascade=true 维持级联语义
 11. **依赖注入**：统一使用 `@Resource`，禁止 `@Autowired`
-12. **共享方法**：`FlowableApplyService.selectByProcInsId`/`updateStatusByProcInsId`（按 procInsId 查询/更新申请单状态，乐观锁）、`FlowableNodeConfigService.selectByDesignCode`/`selectByDesignCodes`/`groupByDesignCode`（按 designCode 查询/分组节点配置）、`FlowableProcessDesignService.selectByDesignCode`（按 designCode 查设计）供 Rest 层复用，避免在 Rest 层内联拼查询
+12. **共享方法**：`FlowableApplyService.selectByProcInsId`/`updateStatusByProcInsId`（按 procInsId 查询/更新申请单状态，乐观锁）、`FlowableApplyService.selectByProcInsIdWithProcess`/`selectByProcInsIdsWithProcess`（JOIN 流程表回填流程名称）、`FlowableNodeConfigService.selectByProcessCodeAndVersion`/`groupByProcessCode`（按 processCode+processVersion 查询/分组节点配置，运行态回填走最新已发布版本）、`FlowableProcessService.selectByProcessCode`、`FlowableProcessVersionService.selectDraft`/`selectLatestPublished`/`nextDraftVersion`（草稿/最新已发布/下一草稿版本号）供 Rest 层复用，避免在 Rest 层内联拼查询
 13. **常量**：业务编码前缀（`apply_`/`flow_`/`flow_cat_`）、部署锁键前缀、空审批人占位符（`-`）、审批人类型统一引用 `FlowableConstants`，禁止散落字面量
 
 ## OA/HR 功能对照与规划
@@ -216,7 +222,7 @@ sh:
 |---|------|--------|------|----------|
 | 1.1 | 可视化流程设计器 | P0 | 🟡 | 后端设计 CRUD + 部署齐备；画布在 sh-mdm-ui 图形编排侧，尚未覆盖 flowable 设计器 |
 | 1.2 | BPMN 导入/导出 | P2 | ✅ | 设计上传 BPMN XML 创建/修改；解析节点自动生成节点配置 |
-| 1.3 | 流程版本管理 | P0 | ✅ | design_version 多版本部署、remove-old-versions（cascade 可选） |
+| 1.3 | 流程版本管理 | P0 | ✅ | 主表+版本表模型（process_version 草稿顺延、deployId/procDefId 回写版本行）、版本历史端点、remove-old-versions（cascade 可选，本地置 DISABLED 保留快照） |
 | 1.4 | 流程分类管理 | P1 | ✅ | flowable_category 全套 CRUD + 部署时写入定义 category |
 | 1.5 | 条件分支（排他网关） | P0 | 🟡 | GATEWAY 节点类型已识别；网关出边条件表达式已解析入库（condition_expr JSON，随 XML 更新）；管理端无可视化条件配置 |
 | 1.6 | 并行分支（并行网关） | P1 | ❌ | 未建模，无并行网关配置支持 |

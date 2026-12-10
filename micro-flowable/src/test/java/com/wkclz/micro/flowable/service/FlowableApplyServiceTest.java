@@ -69,31 +69,31 @@ class FlowableApplyServiceTest {
     }
 
     @Test
-    void selectByProcInsIdWithDesignShouldShortCircuitOnBlank() {
-        assertNull(service.selectByProcInsIdWithDesign(null));
-        assertNull(service.selectByProcInsIdWithDesign(""));
+    void selectByProcInsIdWithProcessShouldShortCircuitOnBlank() {
+        assertNull(service.selectByProcInsIdWithProcess(null));
+        assertNull(service.selectByProcInsIdWithProcess(""));
     }
 
     @Test
-    void selectByProcInsIdWithDesignShouldDelegate() {
+    void selectByProcInsIdWithProcessShouldDelegate() {
         ApplyPageResp resp = new ApplyPageResp();
         resp.setProcInsId("PI1");
-        when(mapper.selectByProcInsIdWithDesign("PI1")).thenReturn(resp);
+        when(mapper.selectByProcInsIdWithProcess("PI1")).thenReturn(resp);
 
-        assertSame(resp, service.selectByProcInsIdWithDesign("PI1"));
+        assertSame(resp, service.selectByProcInsIdWithProcess("PI1"));
     }
 
     @Test
-    void selectByProcInsIdsWithDesignShouldShortCircuitOnBlank() {
-        assertTrue(service.selectByProcInsIdsWithDesign(null).isEmpty());
-        assertTrue(service.selectByProcInsIdsWithDesign(List.of()).isEmpty());
+    void selectByProcInsIdsWithProcessShouldShortCircuitOnBlank() {
+        assertTrue(service.selectByProcInsIdsWithProcess(null).isEmpty());
+        assertTrue(service.selectByProcInsIdsWithProcess(List.of()).isEmpty());
     }
 
     @Test
-    void selectByProcInsIdsWithDesignShouldDelegate() {
-        when(mapper.selectByProcInsIdsWithDesign(anyCollection())).thenReturn(List.of(new ApplyPageResp()));
+    void selectByProcInsIdsWithProcessShouldDelegate() {
+        when(mapper.selectByProcInsIdsWithProcess(anyCollection())).thenReturn(List.of(new ApplyPageResp()));
 
-        assertEquals(1, service.selectByProcInsIdsWithDesign(List.of("PI1")).size());
+        assertEquals(1, service.selectByProcInsIdsWithProcess(List.of("PI1")).size());
     }
 
     @Test

@@ -5,11 +5,11 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 @Data
-@Schema(description = "流程设计上传请求")
-public class DesignUploadReq {
+@Schema(description = "流程创建请求")
+public class ProcessUploadReq {
     @NotBlank(message = "流程名称不能为空")
     @Schema(description = "流程名称")
-    private String designName;
+    private String processName;
     @NotBlank(message = "流程分类不能为空")
     @Schema(description = "流程分类（分类编码）")
     private String category;

@@ -3,10 +3,10 @@ package com.wkclz.micro.flowable.service;
 import com.github.pagehelper.Page;
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.exception.ValidationException;
-import com.wkclz.micro.flowable.bean.entity.FlowableProcessDesign;
-import com.wkclz.micro.flowable.bean.req.DesignPageReq;
-import com.wkclz.micro.flowable.bean.resp.DesignPageResp;
-import com.wkclz.micro.flowable.mapper.FlowableProcessDesignMapper;
+import com.wkclz.micro.flowable.bean.entity.FlowableProcess;
+import com.wkclz.micro.flowable.bean.req.ProcessPageReq;
+import com.wkclz.micro.flowable.bean.resp.ProcessPageResp;
+import com.wkclz.micro.flowable.mapper.FlowableProcessMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,22 +26,22 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 流程设计服务单元测试（纯 Mockito，不依赖 Spring 上下文）
+ * 流程服务单元测试（纯 Mockito，不依赖 Spring 上下文）
  * 覆盖：BPMN 分类归一化（targetNamespace 改写/补插/幂等）、process id/name 归一化、
- * 分页查询（PageHelper Page 包装）、按设计编码查询
+ * 分页查询（PageHelper Page 包装）、按流程编码查询
  */
 @ExtendWith(MockitoExtension.class)
-class FlowableProcessDesignServiceTest {
+class FlowableProcessServiceTest {
 
     @Mock
-    private FlowableProcessDesignMapper mapper;
+    private FlowableProcessMapper mapper;
 
-    private FlowableProcessDesignService service;
+    private FlowableProcessService service;
 
     @BeforeEach
     void setUp() {
         // BaseService 泛型 mapper 字段 @InjectMocks 注入不了，手动反射注入
-        service = new FlowableProcessDesignService();
+        service = new FlowableProcessService();
         ReflectionTestUtils.setField(service, "mapper", mapper);
     }
 
@@ -126,14 +126,14 @@ class FlowableProcessDesignServiceTest {
     }
 
     @Test
-    void shouldUseEmptyNameWhenDesignNameNull() {
+    void shouldUseEmptyNameWhenProcessNameNull() {
         String xml = "<definitions><process id=\"p1\" /></definitions>";
         String result = service.normalizeProcess(xml, "flow_001", null);
         assertTrue(result.contains("id=\"flow_001\" name=\"\""));
     }
 
     @Test
-    void shouldEscapeQuoteInDesignName() {
+    void shouldEscapeQuoteInProcessName() {
         String result = service.normalizeProcess(XML_DEFAULT_NS, "flow_001", "名\"称");
         assertTrue(result.contains("name=\"名&quot;称\""));
     }
@@ -168,34 +168,34 @@ class FlowableProcessDesignServiceTest {
     }
 
     @Test
-    void getDesignPageShouldWrapPageHelperPage() {
-        DesignPageResp row = new DesignPageResp();
-        Page<DesignPageResp> page = new Page<>();
+    void getProcessPageShouldWrapPageHelperPage() {
+        ProcessPageResp row = new ProcessPageResp();
+        Page<ProcessPageResp> page = new Page<>();
         page.add(row);
         page.setTotal(1);
-        doReturn(page).when(mapper).getDesignPage(any(DesignPageReq.class));
+        doReturn(page).when(mapper).getProcessPage(any(ProcessPageReq.class));
 
-        PageData<DesignPageResp> data = service.getDesignPage(new DesignPageReq());
+        PageData<ProcessPageResp> data = service.getProcessPage(new ProcessPageReq());
 
         assertEquals(1, data.getRecords().size());
         assertSame(row, data.getRecords().get(0));
-        verify(mapper).getDesignPage(any(DesignPageReq.class));
+        verify(mapper).getProcessPage(any(ProcessPageReq.class));
     }
 
     @Test
-    void selectByDesignCodeShouldShortCircuitOnBlank() {
-        assertNull(service.selectByDesignCode(null));
-        assertNull(service.selectByDesignCode(""));
+    void selectByProcessCodeShouldShortCircuitOnBlank() {
+        assertNull(service.selectByProcessCode(null));
+        assertNull(service.selectByProcessCode(""));
     }
 
     @Test
-    void selectByDesignCodeShouldDelegate() {
-        FlowableProcessDesign design = new FlowableProcessDesign();
-        design.setDesignCode("flow_001");
-        when(mapper.selectOneByEntity(any(FlowableProcessDesign.class))).thenReturn(design);
+    void selectByProcessCodeShouldDelegate() {
+        FlowableProcess process = new FlowableProcess();
+        process.setProcessCode("flow_001");
+        when(mapper.selectOneByEntity(any(FlowableProcess.class))).thenReturn(process);
 
-        FlowableProcessDesign result = service.selectByDesignCode("flow_001");
+        FlowableProcess result = service.selectByProcessCode("flow_001");
 
-        assertSame(design, result);
+        assertSame(process, result);
     }
 }

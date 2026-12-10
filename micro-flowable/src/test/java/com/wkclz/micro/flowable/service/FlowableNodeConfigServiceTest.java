@@ -28,8 +28,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * 节点配置服务单元测试（纯 Mockito，BPMN 解析走真实 flowable-bpmn-converter）
- * 覆盖：XML 差量同步（新增/更新/删除/解析失败跳过）、节点元素类型映射、
- * 处理人展示文本全分支、按设计编码批量查询与分组
+ * 覆盖：XML 差量同步（新增/更新/删除/解析失败跳过）、版本复制、
+ * 节点元素类型映射、处理人展示文本全分支、最新已发布版本批量查询与分组
  */
 @ExtendWith(MockitoExtension.class)
 class FlowableNodeConfigServiceTest {
@@ -46,7 +46,7 @@ class FlowableNodeConfigServiceTest {
         ReflectionTestUtils.setField(service, "mapper", mapper);
     }
 
-    /** 覆盖全部节点元素类型（start/userTask/gateway/end/其他/连线）与无 name 元素 */
+    /** 覆盖全部节点元素类型（start/userTask/gateway/end/serviceTask/连线）与无 name 元素 */
     private static final String XML_ALL_TYPES = """
             <?xml version="1.0" encoding="UTF-8"?>
             <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="ns">
@@ -72,10 +72,12 @@ class FlowableNodeConfigServiceTest {
             </definitions>
             """;
 
-    private FlowableNodeConfig node(Long id, String designCode, String nodeKey, String nodeName, String nodeType, Integer orderNum) {
+    private FlowableNodeConfig node(Long id, String processCode, Integer processVersion,
+                                    String nodeKey, String nodeName, String nodeType, Integer orderNum) {
         FlowableNodeConfig n = new FlowableNodeConfig();
         n.setId(id);
-        n.setDesignCode(designCode);
+        n.setProcessCode(processCode);
+        n.setProcessVersion(processVersion);
         n.setNodeKey(nodeKey);
         n.setNodeName(nodeName);
         n.setNodeType(nodeType);
@@ -86,29 +88,30 @@ class FlowableNodeConfigServiceTest {
     @Test
     void syncFromXmlShouldSkipWhenXmlInvalid() {
         // 解析失败仅告警不阻塞：无任何 mapper 交互
-        service.syncFromXml("flow_1", "not-a-bpmn-xml");
-        verify(mapper, never()).selectByEntity(any(FlowableNodeConfig.class));
+        service.syncFromXml("flow_1", 1, "not-a-bpmn-xml");
+        verify(mapper, never()).getNodeConfigList(any(FlowableNodeConfig.class));
     }
 
     @Test
     void syncFromXmlShouldSkipWhenXmlBlank() {
-        service.syncFromXml("flow_1", "");
-        verify(mapper, never()).selectByEntity(any(FlowableNodeConfig.class));
+        service.syncFromXml("flow_1", 1, "");
+        verify(mapper, never()).getNodeConfigList(any(FlowableNodeConfig.class));
     }
 
     @Test
     void syncFromXmlShouldInsertAllWhenNoOldNodes() {
-        when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of());
+        when(mapper.getNodeConfigList(any(FlowableNodeConfig.class))).thenReturn(List.of());
 
-        service.syncFromXml("flow_1", XML_MINIMAL);
+        service.syncFromXml("flow_1", 2, XML_MINIMAL);
 
-        // 首次同步：全部新增，designCode/sort 显式赋值
+        // 首次同步：全部新增，processCode/processVersion/sort 显式赋值
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<FlowableNodeConfig>> captor = ArgumentCaptor.forClass(List.class);
         verify(mapper).insertBatch(captor.capture());
         List<FlowableNodeConfig> inserts = captor.getValue();
         assertEquals(2, inserts.size());
-        assertEquals("flow_1", inserts.get(0).getDesignCode());
+        assertEquals("flow_1", inserts.get(0).getProcessCode());
+        assertEquals(2, inserts.get(0).getProcessVersion());
         assertEquals(0, inserts.get(0).getSort());
         assertEquals("task_1", inserts.get(0).getNodeKey());
         assertEquals("审批", inserts.get(0).getNodeName());
@@ -119,40 +122,38 @@ class FlowableNodeConfigServiceTest {
 
     @Test
     void syncFromXmlShouldMapAllElementTypes() {
-        when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of());
+        when(mapper.getNodeConfigList(any(FlowableNodeConfig.class))).thenReturn(List.of());
 
-        service.syncFromXml("flow_1", XML_ALL_TYPES);
+        service.syncFromXml("flow_1", 1, XML_ALL_TYPES);
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<FlowableNodeConfig>> captor = ArgumentCaptor.forClass(List.class);
         verify(mapper).insertBatch(captor.capture());
         List<FlowableNodeConfig> inserts = captor.getValue();
-        // 无 id 元素跳过，其余按出现顺序 6 个
-        assertEquals(6, inserts.size());
+        // 无 id 元素跳过，连线不生成节点行，其余按出现顺序 5 个
+        assertEquals(5, inserts.size());
         assertEquals(NodeType.START.name(), inserts.get(0).getNodeType());
         assertEquals("start_1", inserts.get(0).getNodeName());
         assertEquals(NodeType.APPROVAL.name(), inserts.get(1).getNodeType());
         assertEquals(NodeType.GATEWAY.name(), inserts.get(2).getNodeType());
         assertEquals(NodeType.END.name(), inserts.get(3).getNodeType());
-        // serviceTask/sequenceFlow 走默认分支映射为审批
-        assertEquals(NodeType.APPROVAL.name(), inserts.get(4).getNodeType());
-        assertEquals(NodeType.APPROVAL.name(), inserts.get(5).getNodeType());
-        assertEquals("f1", inserts.get(5).getNodeName());
+        assertEquals(NodeType.SERVICE.name(), inserts.get(4).getNodeType());
+        assertEquals("服务", inserts.get(4).getNodeName());
         // 顺序号递增
         assertEquals(0, inserts.get(0).getOrderNum());
-        assertEquals(5, inserts.get(5).getOrderNum());
+        assertEquals(4, inserts.get(4).getOrderNum());
     }
 
     @Test
     void syncFromXmlShouldUpdateChangedAndDeleteMissing() {
         // 存量：task_1 无变化；task_2 已在 XML 中移除需删除；task_9 存在于 XML 但名称/类型/顺序变化需更新
         List<FlowableNodeConfig> oldNodes = List.of(
-                node(1L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0),
-                node(2L, "flow_1", "task_2", "旧任务", NodeType.APPROVAL.name(), 2),
-                node(3L, "flow_1", "task_9", "旧名称", NodeType.START.name(), 9));
-        when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(oldNodes);
+                node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0),
+                node(2L, "flow_1", 1, "task_2", "旧任务", NodeType.APPROVAL.name(), 2),
+                node(3L, "flow_1", 1, "task_9", "旧名称", NodeType.START.name(), 9));
+        when(mapper.getNodeConfigList(any(FlowableNodeConfig.class))).thenReturn(oldNodes);
 
-        service.syncFromXml("flow_1", XML_MINIMAL);
+        service.syncFromXml("flow_1", 1, XML_MINIMAL);
 
         // task_9 被更新为 XML 中的新值（无 name 时 nodeName 取 id，endEvent → END，顺序 1）
         verify(mapper).updateByIdSelective(argThatUpdate("task_9", "task_9", NodeType.END.name(), 1));
@@ -175,22 +176,73 @@ class FlowableNodeConfigServiceTest {
     }
 
     @Test
-    void deleteByDesignCodeShouldDeleteExistingNodes() {
-        FlowableNodeConfig old = node(7L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
+    void deleteByProcessCodeShouldDeleteExistingNodes() {
+        FlowableNodeConfig old = node(7L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
         when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of(old));
 
-        service.deleteByDesignCode("flow_1");
+        service.deleteByProcessCode("flow_1");
 
         verify(mapper).deleteByIdsEntity(argThatDelete(List.of(7L)));
     }
 
     @Test
-    void deleteByDesignCodeShouldSkipWhenNoNodes() {
+    void deleteByProcessCodeShouldSkipWhenNoNodes() {
         when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of());
 
-        service.deleteByDesignCode("flow_1");
+        service.deleteByProcessCode("flow_1");
 
         verify(mapper, never()).deleteByIdsEntity(any(FlowableNodeConfig.class));
+    }
+
+    @Test
+    void copyToVersionShouldSkipWhenTargetExists() {
+        when(mapper.getNodeConfigList(any(FlowableNodeConfig.class)))
+                .thenReturn(List.of(node(9L, "flow_1", 2, "task_1", "审批", NodeType.APPROVAL.name(), 0)))
+                .thenReturn(List.of());
+
+        service.copyToVersion("flow_1", 1, 2);
+
+        // 目标版本已有配置，幂等跳过
+        verify(mapper, never()).insertBatch(anyList());
+    }
+
+    @Test
+    void copyToVersionShouldSkipWhenSourceEmpty() {
+        when(mapper.getNodeConfigList(any(FlowableNodeConfig.class))).thenReturn(List.of());
+
+        service.copyToVersion("flow_1", 1, 2);
+
+        verify(mapper, never()).insertBatch(anyList());
+    }
+
+    @Test
+    void copyToVersionShouldCopyManualConfig() {
+        FlowableNodeConfig source = node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        source.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
+        source.setAssigneeValue("U5");
+        source.setFormFields("{}");
+        source.setConditionExpr("{\"f1\":\"${a>1}\"}");
+        when(mapper.getNodeConfigList(any(FlowableNodeConfig.class)))
+                .thenReturn(List.of())
+                .thenReturn(List.of(source));
+
+        service.copyToVersion("flow_1", 1, 2);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<FlowableNodeConfig>> captor = ArgumentCaptor.forClass(List.class);
+        verify(mapper).insertBatch(captor.capture());
+        List<FlowableNodeConfig> copies = captor.getValue();
+        assertEquals(1, copies.size());
+        FlowableNodeConfig copy = copies.get(0);
+        // 人工配置随行复制，版本号改为目标版本，sort 归零
+        assertEquals("flow_1", copy.getProcessCode());
+        assertEquals(2, copy.getProcessVersion());
+        assertEquals("task_1", copy.getNodeKey());
+        assertEquals(FlowableConstants.ASSIGNEE_TYPE_USER, copy.getAssigneeType());
+        assertEquals("U5", copy.getAssigneeValue());
+        assertEquals("{}", copy.getFormFields());
+        assertEquals("{\"f1\":\"${a>1}\"}", copy.getConditionExpr());
+        assertEquals(0, copy.getSort());
     }
 
     @Test
@@ -205,26 +257,26 @@ class FlowableNodeConfigServiceTest {
     }
 
     @Test
-    void selectByDesignCodesShouldShortCircuitOnBlank() {
-        assertTrue(service.selectByDesignCodes(null).isEmpty());
-        assertTrue(service.selectByDesignCodes(List.of()).isEmpty());
+    void selectLatestPublishedByProcessCodesShouldShortCircuitOnBlank() {
+        assertTrue(service.selectLatestPublishedByProcessCodes(null).isEmpty());
+        assertTrue(service.selectLatestPublishedByProcessCodes(List.of()).isEmpty());
     }
 
     @Test
-    void selectByDesignCodesShouldDelegate() {
-        when(mapper.selectByDesignCodes(anyCollection())).thenReturn(List.of(new FlowableNodeConfig()));
+    void selectLatestPublishedByProcessCodesShouldDelegate() {
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(new FlowableNodeConfig()));
 
-        assertEquals(1, service.selectByDesignCodes(List.of("flow_1")).size());
+        assertEquals(1, service.selectLatestPublishedByProcessCodes(List.of("flow_1")).size());
     }
 
     @Test
-    void groupByDesignCodeShouldGroupAndSkipBlankDesignCode() {
-        FlowableNodeConfig a1 = node(1L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
-        FlowableNodeConfig a2 = node(2L, "flow_1", "task_2", "审批2", NodeType.APPROVAL.name(), 1);
-        FlowableNodeConfig blank = node(3L, null, "task_3", "无设计", NodeType.APPROVAL.name(), 2);
-        when(mapper.selectByDesignCodes(anyCollection())).thenReturn(List.of(a1, a2, blank));
+    void groupByProcessCodeShouldGroupAndSkipBlankProcessCode() {
+        FlowableNodeConfig a1 = node(1L, "flow_1", 2, "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig a2 = node(2L, "flow_1", 2, "task_2", "审批2", NodeType.APPROVAL.name(), 1);
+        FlowableNodeConfig blank = node(3L, null, 2, "task_3", "无流程", NodeType.APPROVAL.name(), 2);
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(a1, a2, blank));
 
-        Map<String, List<FlowableNodeConfig>> map = service.groupByDesignCode(List.of("flow_1", "flow_2"));
+        Map<String, List<FlowableNodeConfig>> map = service.groupByProcessCode(List.of("flow_1", "flow_2"));
 
         assertEquals(1, map.size());
         assertEquals(2, map.get("flow_1").size());
@@ -248,14 +300,14 @@ class FlowableNodeConfigServiceTest {
     @Test
     void calcAssigneeTextShouldReturnPlaceholderWhenNodeMissing() {
         assertEquals(FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER,
-                service.calcAssigneeText("task_x", null, "U1", List.of(node(1L, "flow_1", "task_1", "审批", "USER", 0))));
+                service.calcAssigneeText("task_x", null, "U1", List.of(node(1L, "flow_1", 1, "task_1", "审批", "USER", 0))));
     }
 
     @Test
     void calcAssigneeTextShouldReturnPlaceholderWhenAssigneeTypeBlank() {
-        FlowableNodeConfig noType = node(1L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig noType = node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
         noType.setAssigneeType(null);
-        FlowableNodeConfig emptyType = node(1L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig emptyType = node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
         emptyType.setAssigneeType("");
         assertEquals(FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER,
                 service.calcAssigneeText("task_1", null, "U1", List.of(noType)));
@@ -265,7 +317,7 @@ class FlowableNodeConfigServiceTest {
 
     @Test
     void calcAssigneeTextShouldReturnValueForUserType() {
-        FlowableNodeConfig n = node(1L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig n = node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
         n.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
         n.setAssigneeValue("U5");
         assertEquals("U5", service.calcAssigneeText("task_1", null, "U1", List.of(n)));
@@ -273,11 +325,11 @@ class FlowableNodeConfigServiceTest {
 
     @Test
     void calcAssigneeTextShouldReturnPlaceholderWhenUserValueBlank() {
-        FlowableNodeConfig n = node(1L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig n = node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
         n.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
         assertEquals(FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER,
                 service.calcAssigneeText("task_1", null, "U1", List.of(n)));
-        FlowableNodeConfig empty = node(1L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig empty = node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
         empty.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_DEPT);
         empty.setAssigneeValue("");
         assertEquals(FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER,
@@ -286,7 +338,7 @@ class FlowableNodeConfigServiceTest {
 
     @Test
     void calcAssigneeTextShouldReturnStarterOrPlaceholder() {
-        FlowableNodeConfig n = node(1L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig n = node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
         n.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_STARTER);
         assertEquals("U1", service.calcAssigneeText("task_1", null, "U1", List.of(n)));
         assertEquals(FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER,
@@ -295,7 +347,7 @@ class FlowableNodeConfigServiceTest {
 
     @Test
     void calcAssigneeTextShouldReturnPlaceholderForUnknownType() {
-        FlowableNodeConfig n = node(1L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig n = node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
         n.setAssigneeType("UNKNOWN");
         n.setAssigneeValue("U5");
         assertEquals(FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER,

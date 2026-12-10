@@ -9,8 +9,10 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 @Schema(description = "节点配置响应")
 public class NodeConfigResp extends EntityResp {
-    @Schema(description = "设计编码")
-    private String designCode;
+    @Schema(description = "流程编码")
+    private String processCode;
+    @Schema(description = "版本号")
+    private Integer processVersion;
     @Schema(description = "节点 key")
     private String nodeKey;
     @Schema(description = "节点名称")

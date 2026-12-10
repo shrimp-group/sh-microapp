@@ -3,10 +3,12 @@ package com.wkclz.micro.flowable.rest;
 import com.wkclz.core.base.R;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
+import com.wkclz.micro.flowable.bean.entity.FlowableProcessVersion;
 import com.wkclz.micro.flowable.bean.req.NodeListReq;
 import com.wkclz.micro.flowable.bean.req.NodeUpdateReq;
 import com.wkclz.micro.flowable.bean.resp.NodeConfigResp;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
+import com.wkclz.micro.flowable.service.FlowableProcessVersionService;
 import com.wkclz.web.bean.IdReq;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,18 +22,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
  * 节点配置 REST 单元测试（mock Service）
- * 覆盖：列表、详情（缺失抛错）、修改（缺失抛错/乐观锁冲突抛错/字段非空才更新）
+ * 覆盖：列表（显式版本/缺省草稿优先/缺省最新已发布/无版本空列表）、详情（缺失抛错）、
+ * 修改（缺失抛错/乐观锁冲突抛错/字段非空才更新）
  */
 @ExtendWith(MockitoExtension.class)
 class NodeConfigRestTest {
 
     @Mock
     private FlowableNodeConfigService nodeConfigService;
+    @Mock
+    private FlowableProcessVersionService versionService;
 
     @InjectMocks
     private NodeConfigRest rest;
@@ -42,17 +48,59 @@ class NodeConfigRestTest {
         return req;
     }
 
+    private FlowableProcessVersion version(int no, String status) {
+        FlowableProcessVersion v = new FlowableProcessVersion();
+        v.setProcessCode("flow_1");
+        v.setProcessVersion(no);
+        v.setStatus(status);
+        return v;
+    }
+
     @Test
-    void listShouldConvertRecords() {
+    void listShouldUseExplicitVersion() {
         FlowableNodeConfig node = new FlowableNodeConfig();
         node.setNodeKey("task_1");
-        when(nodeConfigService.getNodeConfigList(any(FlowableNodeConfig.class))).thenReturn(List.of(node));
+        when(nodeConfigService.selectByProcessCodeAndVersion("flow_1", 3)).thenReturn(List.of(node));
         NodeListReq req = new NodeListReq();
-        req.setDesignCode("flow_1");
+        req.setProcessCode("flow_1");
+        req.setProcessVersion(3);
 
         R<List<NodeConfigResp>> result = rest.list(req);
 
         assertEquals("task_1", result.getData().get(0).getNodeKey());
+        // 显式版本号不查询版本行
+        verify(versionService, never()).selectDraft(any());
+    }
+
+    @Test
+    void listShouldPreferDraftWhenVersionMissing() {
+        when(versionService.selectDraft("flow_1")).thenReturn(version(4, "DRAFT"));
+        when(nodeConfigService.selectByProcessCodeAndVersion("flow_1", 4)).thenReturn(List.of());
+        NodeListReq req = new NodeListReq();
+        req.setProcessCode("flow_1");
+
+        assertEquals(0, rest.list(req).getData().size());
+    }
+
+    @Test
+    void listShouldFallbackToLatestPublishedWhenNoDraft() {
+        when(versionService.selectDraft("flow_1")).thenReturn(null);
+        when(versionService.selectLatestPublished("flow_1")).thenReturn(version(2, "DEPLOYED"));
+        when(nodeConfigService.selectByProcessCodeAndVersion("flow_1", 2)).thenReturn(List.of());
+        NodeListReq req = new NodeListReq();
+        req.setProcessCode("flow_1");
+
+        assertEquals(0, rest.list(req).getData().size());
+    }
+
+    @Test
+    void listShouldReturnEmptyWhenNoVersion() {
+        when(versionService.selectDraft("flow_1")).thenReturn(null);
+        when(versionService.selectLatestPublished("flow_1")).thenReturn(null);
+        NodeListReq req = new NodeListReq();
+        req.setProcessCode("flow_1");
+
+        assertEquals(0, rest.list(req).getData().size());
     }
 
     @Test

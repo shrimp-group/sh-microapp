@@ -13,8 +13,8 @@ public final class FlowableConstants {
     /** 申请单编码前缀 */
     public static final String APPLY_CODE_PREFIX = "apply_";
 
-    /** 流程设计编码前缀 */
-    public static final String DESIGN_CODE_PREFIX = "flow_";
+    /** 流程编码前缀 */
+    public static final String PROCESS_CODE_PREFIX = "flow_";
 
     /** 流程分类编码前缀 */
     public static final String CATEGORY_CODE_PREFIX = "flow_cat_";

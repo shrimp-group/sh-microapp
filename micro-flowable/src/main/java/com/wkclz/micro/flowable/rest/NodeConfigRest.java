@@ -3,10 +3,12 @@ package com.wkclz.micro.flowable.rest;
 import com.wkclz.core.base.R;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
+import com.wkclz.micro.flowable.bean.entity.FlowableProcessVersion;
 import com.wkclz.micro.flowable.bean.req.NodeListReq;
 import com.wkclz.micro.flowable.bean.req.NodeUpdateReq;
 import com.wkclz.micro.flowable.bean.resp.NodeConfigResp;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
+import com.wkclz.micro.flowable.service.FlowableProcessVersionService;
 import com.wkclz.tool.utils.BeanUtil;
 import com.wkclz.web.bean.IdReq;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,17 +28,25 @@ import java.util.List;
 @Validated
 public class NodeConfigRest {
 
-
     @Resource
     private FlowableNodeConfigService nodeConfigService;
+    @Resource
+    private FlowableProcessVersionService versionService;
 
-    @Operation(summary = "1.节点配置-列表")
+    @Operation(summary = "1.节点配置-列表", description = "按 processCode + processVersion 查询；缺省版本时草稿优先，无草稿取最新已发布")
     @GetMapping(Route.ADMIN_NODE_LIST)
     public R<List<NodeConfigResp>> list(@Valid NodeListReq req) {
-        log.info("查询节点配置列表: designCode={}", req.getDesignCode());
-        FlowableNodeConfig param = new FlowableNodeConfig();
-        param.setDesignCode(req.getDesignCode());
-        List<FlowableNodeConfig> nodes = nodeConfigService.getNodeConfigList(param);
+        log.info("查询节点配置列表: processCode={}, processVersion={}", req.getProcessCode(), req.getProcessVersion());
+        Integer processVersion = req.getProcessVersion();
+        if (processVersion == null) {
+            FlowableProcessVersion draft = versionService.selectDraft(req.getProcessCode());
+            draft = draft != null ? draft : versionService.selectLatestPublished(req.getProcessCode());
+            if (draft == null) {
+                return R.ok(List.of());
+            }
+            processVersion = draft.getProcessVersion();
+        }
+        List<FlowableNodeConfig> nodes = nodeConfigService.selectByProcessCodeAndVersion(req.getProcessCode(), processVersion);
         return R.ok(BeanUtil.cp(nodes, NodeConfigResp.class));
     }
 

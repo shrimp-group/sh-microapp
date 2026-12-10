@@ -17,9 +17,9 @@ public interface FlowableApplyMapper extends BaseMapper<FlowableApply> {
 
     ApplyInfoResp selectInfoById(@Param("id") Long id);
 
-    ApplyPageResp selectByProcInsIdWithDesign(@Param("procInsId") String procInsId);
+    ApplyPageResp selectByProcInsIdWithProcess(@Param("procInsId") String procInsId);
 
-    List<ApplyPageResp> selectByProcInsIdsWithDesign(@Param("procInsIds") Collection<String> procInsIds);
+    List<ApplyPageResp> selectByProcInsIdsWithProcess(@Param("procInsIds") Collection<String> procInsIds);
 
     List<FlowableApply> selectByApplyCodes(@Param("applyCodes") Collection<String> applyCodes);
 

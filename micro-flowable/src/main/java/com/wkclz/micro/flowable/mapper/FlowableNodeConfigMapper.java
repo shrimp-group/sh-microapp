@@ -12,5 +12,5 @@ import java.util.List;
 public interface FlowableNodeConfigMapper extends BaseMapper<FlowableNodeConfig> {
     List<FlowableNodeConfig> getNodeConfigList(FlowableNodeConfig entity);
 
-    List<FlowableNodeConfig> selectByDesignCodes(@Param("designCodes") Collection<String> designCodes);
+    List<FlowableNodeConfig> selectLatestPublishedByProcessCodes(@Param("processCodes") Collection<String> processCodes);
 }
