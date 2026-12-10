@@ -11,7 +11,7 @@ class EnumsCoverageTest {
 
     @Test
     void allEnumsShouldExposeValuesAndValueOf() {
-        assertEquals(5, NodeType.values().length);
+        assertEquals(7, NodeType.values().length);
         assertEquals(NodeType.APPROVAL, NodeType.valueOf("APPROVAL"));
 
         assertEquals(6, ApplyStatus.values().length);

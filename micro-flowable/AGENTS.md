@@ -197,10 +197,11 @@ sh:
 7. **design_version vs version**：`design_version` 是设计版本号（创建=1，每次成功部署 +1，设计级部署计数），`version` 是乐观锁字段，注意区分
 8. **部署并发防护**：部署接口按 designCode 加设计级 RedisLock 串行（快速失败），防并发重复部署在引擎产生多余版本；部署回写前校验引擎返回 deployId/procDefId 缺失即抛异常，回写走乐观锁（冲突即抛），保证部署失败后本地状态一致
 9. **流程分类**：`flowable_process_design.category` 存分类编码（`flowable_category.category_code`）；设计分页经 SQL LEFT JOIN 直接返回 `categoryName`，详情按编码单查回填；部署时经 `FlowableProcessDesignService.normalizeCategory` 将分类编码写入 BPMN `definitions targetNamespace`（引擎 `ProcessDefinition.category` 固定取自该属性，`DeploymentBuilder.category` 仅写部署表），并经 `ProcessDeployReq.category` 透传部署分类，保证定义查询/分类过滤与设计分类一致；仅改写部署副本不回写设计表，分类为空时保持原命名空间
-10. **旧版本清理**：POST /admin/design/remove-old-versions 按 designCode 保留最大 version、删除旧版本部署；入参 cascade 可选：false（默认，保留已完结历史，旧版本存在运行实例时引擎拒绝）/ true（级联删除运行实例与全部历史）；透传 /admin/deploy/remove 固定 cascade=true 维持级联语义
-11. **依赖注入**：统一使用 `@Resource`，禁止 `@Autowired`
-12. **共享方法**：`FlowableApplyService.selectByProcInsId`/`updateStatusByProcInsId`（按 procInsId 查询/更新申请单状态，乐观锁）、`FlowableNodeConfigService.selectByDesignCode`/`selectByDesignCodes`/`groupByDesignCode`（按 designCode 查询/分组节点配置）、`FlowableProcessDesignService.selectByDesignCode`（按 designCode 查设计）供 Rest 层复用，避免在 Rest 层内联拼查询
-13. **常量**：业务编码前缀（`apply_`/`flow_`/`flow_cat_`）、部署锁键前缀、空审批人占位符（`-`）、审批人类型统一引用 `FlowableConstants`，禁止散落字面量
+10. **旧版本清理**：POST /admin/design/remove-old-versions 按 designCode 保留最大 version、按 total 循环分批分页拉取全量定义后删除旧版本部署（无数量上限）；入参 cascade 可选：false（默认，保留已完结历史，旧版本存在运行实例时引擎拒绝）/ true（级联删除运行实例与全部历史）；透传 /admin/deploy/remove 固定 cascade=true 维持级联语义
+11. **节点差量同步脏行清理**：syncFromXml 保留 nodeKey 命中本次解析的存量行，nodeKey 为 null 或重复的脏行随差量同步一并删除
+12. **依赖注入**：统一使用 `@Resource`，禁止 `@Autowired`
+13. **共享方法**：`FlowableApplyService.selectByProcInsId`/`updateStatusByProcInsId`（按 procInsId 查询/更新申请单状态，乐观锁）、`FlowableNodeConfigService.selectByDesignCode`/`selectByDesignCodes`/`groupByDesignCode`（按 designCode 查询/分组节点配置）、`FlowableProcessDesignService.selectByDesignCode`（按 designCode 查设计）供 Rest 层复用，避免在 Rest 层内联拼查询
+14. **常量**：业务编码前缀（`apply_`/`flow_`/`flow_cat_`）、部署锁键前缀、空审批人占位符（`-`）、审批人类型统一引用 `FlowableConstants`，禁止散落字面量
 
 ## OA/HR 功能对照与规划
 
@@ -214,11 +215,11 @@ sh:
 
 | # | 功能 | 重要度 | 状态 | 现状说明 |
 |---|------|--------|------|----------|
-| 1.1 | 可视化流程设计器 | P0 | 🟡 | 后端设计 CRUD + 部署齐备；画布在 sh-mdm-ui 图形编排侧，尚未覆盖 flowable 设计器 |
+| 1.1 | 可视化流程设计器 | P0 | ✅ | 图形化设计器已落地（sh-flow-ui：bpmn-js Modeler 画布 + 属性面板 + XML 源码 tab + BPMN 模板，路由 /micro-flow/designer）；画布保存走设计接口并自动差量同步节点配置 |
 | 1.2 | BPMN 导入/导出 | P2 | ✅ | 设计上传 BPMN XML 创建/修改；解析节点自动生成节点配置 |
 | 1.3 | 流程版本管理 | P0 | ✅ | design_version 多版本部署、remove-old-versions（cascade 可选） |
 | 1.4 | 流程分类管理 | P1 | ✅ | flowable_category 全套 CRUD + 部署时写入定义 category |
-| 1.5 | 条件分支（排他网关） | P0 | 🟡 | GATEWAY 节点类型已识别；网关出边条件表达式已解析入库（condition_expr JSON，随 XML 更新）；管理端无可视化条件配置 |
+| 1.5 | 条件分支（排他网关） | P0 | 🟡 | GATEWAY 类型已识别；画布可配置排他网关出边条件（写入 BPMN conditionExpression，保存后解析入 condition_expr 回显）；结构化条件（字段/操作符/阈值/目标分支）配置待开发 |
 | 1.6 | 并行分支（并行网关） | P1 | ❌ | 未建模，无并行网关配置支持 |
 | 1.7 | 会签 | P0 | ❌ | 节点配置无审批策略（多实例）字段，单审批人模型 |
 | 1.8 | 或签 | P0 | ❌ | 同上 |
@@ -314,7 +315,7 @@ sh:
 
 | 域 | 功能点 | ✅ | 🟡 | ❌ | 完成率 |
 |----|--------|----|----|----|--------|
-| 1 流程建模 | 11 | 4 | 4 | 3 | 36% |
+| 1 流程建模 | 11 | 5 | 3 | 3 | 45% |
 | 2 审批人解析 | 8 | 2 | 3 | 3 | 25% |
 | 3 审批操作 | 13 | 7 | 2 | 4 | 54% |
 | 4 待办与通知 | 8 | 3 | 0 | 5 | 38% |
@@ -322,7 +323,7 @@ sh:
 | 6 查询与监控 | 6 | 3 | 2 | 1 | 50% |
 | 7 业务集成 | 6 | 1 | 2 | 3 | 17% |
 | 8 HR 专项 | 4 | 0 | 0 | 4 | 0% |
-| **合计** | **60** | **21** | **15** | **24** | **~35%（按 P0 权重约 42%）** |
+| **合计** | **60** | **22** | **14** | **24** | **~37%（按 P0 权重约 45%）** |
 
 **结论**：当前已覆盖"单审批人线性审批"主链路（设计→部署→发起→待办→通过/驳回/转办/委派→历史），达到最小闭环。距离支撑 OA/HR 常规审批，主要缺口集中在 5 个方向：
 

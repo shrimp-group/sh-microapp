@@ -46,16 +46,18 @@ class FlowableNodeConfigServiceTest {
         ReflectionTestUtils.setField(service, "mapper", mapper);
     }
 
-    /** 覆盖全部节点元素类型（start/userTask/gateway/end/其他/连线）与无 name 元素 */
+    /** 覆盖全部节点元素类型（start/userTask/sendTask/gateway/end/serviceTask/子流程/连线）与无 name 元素 */
     private static final String XML_ALL_TYPES = """
             <?xml version="1.0" encoding="UTF-8"?>
             <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="ns">
               <process id="flow_1" name="p" isExecutable="true">
                 <startEvent id="start_1" />
                 <userTask id="task_1" name="审批" />
+                <sendTask id="cc_1" name="抄送" />
                 <exclusiveGateway id="gw_1" name="网关" />
                 <endEvent id="end_1" />
                 <serviceTask id="svc_1" name="服务" />
+                <subProcess id="sub_1" name="子流程" />
                 <sequenceFlow id="f1" sourceRef="start_1" targetRef="task_1" />
                 <userTask name="无 id 任务" />
               </process>
@@ -68,6 +70,41 @@ class FlowableNodeConfigServiceTest {
               <process id="flow_1" name="p" isExecutable="true">
                 <userTask id="task_1" name="审批" />
                 <endEvent id="task_9" />
+              </process>
+            </definitions>
+            """;
+
+    /** 网关双出边各带条件表达式 + 无条件出边 */
+    private static final String XML_GATEWAY_CONDITIONS = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" targetNamespace="ns">
+              <process id="flow_1" name="p" isExecutable="true">
+                <startEvent id="start_1" />
+                <userTask id="task_1" name="审批" />
+                <exclusiveGateway id="gw_1" name="网关" />
+                <sequenceFlow id="f_big" sourceRef="gw_1" targetRef="task_2">
+                  <conditionExpression xsi:type="tFormalExpression">${amount &gt; 1000}</conditionExpression>
+                </sequenceFlow>
+                <sequenceFlow id="f_small" sourceRef="gw_1" targetRef="task_3">
+                  <conditionExpression xsi:type="tFormalExpression">${amount &lt;= 1000}</conditionExpression>
+                </sequenceFlow>
+                <sequenceFlow id="f_plain" sourceRef="gw_1" targetRef="task_1" />
+                <userTask id="task_2" name="大额审批" />
+                <userTask id="task_3" name="小额审批" />
+                <endEvent id="end_1" />
+              </process>
+            </definitions>
+            """;
+
+    /** 网关无条件出边（用于验证条件清除） */
+    private static final String XML_GATEWAY_NO_CONDITION = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="ns">
+              <process id="flow_1" name="p" isExecutable="true">
+                <exclusiveGateway id="gw_1" name="网关" />
+                <sequenceFlow id="f_plain" sourceRef="gw_1" targetRef="end_1" />
+                <endEvent id="end_1" />
               </process>
             </definitions>
             """;
@@ -127,20 +164,37 @@ class FlowableNodeConfigServiceTest {
         ArgumentCaptor<List<FlowableNodeConfig>> captor = ArgumentCaptor.forClass(List.class);
         verify(mapper).insertBatch(captor.capture());
         List<FlowableNodeConfig> inserts = captor.getValue();
-        // 无 id 元素跳过，其余按出现顺序 6 个
-        assertEquals(6, inserts.size());
+        // 无 id 元素与连线（sequenceFlow）跳过，节点按出现顺序 7 个
+        assertEquals(7, inserts.size());
         assertEquals(NodeType.START.name(), inserts.get(0).getNodeType());
         assertEquals("start_1", inserts.get(0).getNodeName());
         assertEquals(NodeType.APPROVAL.name(), inserts.get(1).getNodeType());
-        assertEquals(NodeType.GATEWAY.name(), inserts.get(2).getNodeType());
-        assertEquals(NodeType.END.name(), inserts.get(3).getNodeType());
-        // serviceTask/sequenceFlow 走默认分支映射为审批
-        assertEquals(NodeType.APPROVAL.name(), inserts.get(4).getNodeType());
-        assertEquals(NodeType.APPROVAL.name(), inserts.get(5).getNodeType());
-        assertEquals("f1", inserts.get(5).getNodeName());
-        // 顺序号递增
-        assertEquals(0, inserts.get(0).getOrderNum());
-        assertEquals(5, inserts.get(5).getOrderNum());
+        // sendTask 映射抄送，serviceTask 映射服务，子流程映射其他，均不再默认归审批
+        assertEquals(NodeType.CC.name(), inserts.get(2).getNodeType());
+        assertEquals(NodeType.GATEWAY.name(), inserts.get(3).getNodeType());
+        assertEquals(NodeType.END.name(), inserts.get(4).getNodeType());
+        assertEquals(NodeType.SERVICE.name(), inserts.get(5).getNodeType());
+        assertEquals(NodeType.OTHER.name(), inserts.get(6).getNodeType());
+        // 连线 f1 与无 id 任务不生成节点行
+        assertEquals(6, inserts.get(6).getOrderNum());
+    }
+
+    @Test
+    void syncFromXmlShouldParseGatewayConditions() {
+        when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of());
+
+        service.syncFromXml("flow_1", XML_GATEWAY_CONDITIONS);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<FlowableNodeConfig>> captor = ArgumentCaptor.forClass(List.class);
+        verify(mapper).insertBatch(captor.capture());
+        List<FlowableNodeConfig> inserts = captor.getValue();
+        // 网关行承载出边条件 JSON（按 XML 文档顺序，无条件出边不进 JSON）
+        FlowableNodeConfig gateway = inserts.stream()
+                .filter(n -> "gw_1".equals(n.getNodeKey())).findFirst().orElseThrow();
+        assertEquals("{\"f_big\":\"${amount > 1000}\",\"f_small\":\"${amount <= 1000}\"}", gateway.getConditionExpr());
+        // 非网关节点无条件
+        assertEquals(null, inserts.get(0).getConditionExpr());
     }
 
     @Test
@@ -162,12 +216,79 @@ class FlowableNodeConfigServiceTest {
         verify(mapper, never()).insertBatch(anyList());
     }
 
+    @Test
+    void syncFromXmlShouldDeleteOrphanRows() {
+        // 存量含脏数据：nodeKey 为 null 的孤儿行与重复 nodeKey 行，随差量同步一并清理，仅保留首个命中行
+        FlowableNodeConfig nullKeyRow = node(10L, "flow_1", null, "脏数据", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig keepRow = node(11L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig dupRow = node(12L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of(nullKeyRow, keepRow, dupRow));
+
+        service.syncFromXml("flow_1", XML_MINIMAL);
+
+        // task_1 命中解析结果无变化：无更新；nodeKey 为 null 的行与重复行被清理；XML 中新增节点正常插入
+        verify(mapper, never()).updateByIdSelective(any(FlowableNodeConfig.class));
+        verify(mapper).deleteByIdsEntity(argThatDelete(List.of(10L, 12L)));
+    }
+
     private FlowableNodeConfig argThatUpdate(String nodeKey, String nodeName, String nodeType, Integer orderNum) {
         return org.mockito.ArgumentMatchers.argThat(update -> {
             FlowableNodeConfig n = (FlowableNodeConfig) update;
             return nodeKey.equals(n.getNodeKey()) && nodeName.equals(n.getNodeName())
                     && nodeType.equals(n.getNodeType()) && orderNum.equals(n.getOrderNum());
         });
+    }
+
+    @Test
+    void syncFromXmlShouldKeepManualConfigAndRefreshCondition() {
+        // 存量：网关（旧条件 + 人工配置）与人工配置过的审批节点
+        FlowableNodeConfig gwOld = node(1L, "flow_1", "gw_1", "网关", NodeType.GATEWAY.name(), 2);
+        gwOld.setConditionExpr("{\"f_old\":\"${old > 0}\"}");
+        gwOld.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
+        gwOld.setAssigneeValue("U1");
+        FlowableNodeConfig taskOld = node(2L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 1);
+        taskOld.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
+        taskOld.setAssigneeValue("ROLE_X");
+        taskOld.setFormFields("{\"amount\":\"RW\"}");
+        when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of(gwOld, taskOld));
+
+        service.syncFromXml("flow_1", XML_GATEWAY_CONDITIONS);
+
+        // 网关条件随 XML 更新且人工配置保留
+        verify(mapper).updateByIdSelective(org.mockito.ArgumentMatchers.argThat(update -> {
+            FlowableNodeConfig n = (FlowableNodeConfig) update;
+            return "gw_1".equals(n.getNodeKey())
+                    && "{\"f_big\":\"${amount > 1000}\",\"f_small\":\"${amount <= 1000}\"}".equals(n.getConditionExpr())
+                    && FlowableConstants.ASSIGNEE_TYPE_USER.equals(n.getAssigneeType())
+                    && "U1".equals(n.getAssigneeValue());
+        }));
+        // 审批节点：名称/类型/顺序/条件均未变化，无更新行，人工配置不被触碰
+        verify(mapper, org.mockito.Mockito.times(1)).updateByIdSelective(any(FlowableNodeConfig.class));
+        // task_2/task_3/end_1/start_1 为新增节点
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<FlowableNodeConfig>> captor = ArgumentCaptor.forClass(List.class);
+        verify(mapper).insertBatch(captor.capture());
+        assertEquals(4, captor.getValue().size());
+    }
+
+    @Test
+    void syncFromXmlShouldClearConditionWhenRemovedFromXml() {
+        // 存量网关带条件，新 XML 已无条件出边 → 条件以空串清除（updateByIdSelective 不写 null）
+        FlowableNodeConfig gwOld = node(1L, "flow_1", "gw_1", "网关", NodeType.GATEWAY.name(), 0);
+        gwOld.setConditionExpr("{\"f_big\":\"${amount > 1000}\"}");
+        FlowableNodeConfig endOld = node(2L, "flow_1", "end_1", "结束", NodeType.END.name(), 2);
+        when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of(gwOld, endOld));
+
+        service.syncFromXml("flow_1", XML_GATEWAY_NO_CONDITION);
+
+        // 网关条件清除为空串；end 节点仅顺序变化（0/2 → 1）随更新
+        verify(mapper).updateByIdSelective(org.mockito.ArgumentMatchers.argThat(update -> {
+            FlowableNodeConfig n = (FlowableNodeConfig) update;
+            return "gw_1".equals(n.getNodeKey()) && FlowableConstants.EMPTY_CONDITION_EXPR.equals(n.getConditionExpr());
+        }));
+        // gw_1 与 end_1 各一条更新
+        verify(mapper, org.mockito.Mockito.times(2)).updateByIdSelective(any(FlowableNodeConfig.class));
+        verify(mapper, never()).insertBatch(anyList());
     }
 
     private FlowableNodeConfig argThatDelete(List<Long> expectedIds) {
