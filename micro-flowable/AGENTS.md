@@ -60,7 +60,7 @@ src/main/java/com/wkclz/micro/flowable/
 src/main/resources/
 ├── mapper/                              # 7 个 MyBatis XML
 └── sql/
-    └── micro-flowable-ddl.sql           # 建表脚本（设计态 3 张表 + 存量库升级迁移语句）
+    └── micro-flowable-ddl.sql           # 设计态改造脚本（新建 process/process_version 2 张表 + node_config ALTER 改造 + 存量数据迁移语句）
 ```
 
 ## API 端点清单

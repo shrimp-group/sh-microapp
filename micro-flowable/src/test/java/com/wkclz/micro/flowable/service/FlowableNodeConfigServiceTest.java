@@ -184,9 +184,9 @@ class FlowableNodeConfigServiceTest {
 
     @Test
     void syncFromXmlShouldParseGatewayConditions() {
-        when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of());
+        when(mapper.getNodeConfigList(any(FlowableNodeConfig.class))).thenReturn(List.of());
 
-        service.syncFromXml("flow_1", XML_GATEWAY_CONDITIONS);
+        service.syncFromXml("flow_1", 1, XML_GATEWAY_CONDITIONS);
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<FlowableNodeConfig>> captor = ArgumentCaptor.forClass(List.class);
@@ -222,12 +222,12 @@ class FlowableNodeConfigServiceTest {
     @Test
     void syncFromXmlShouldDeleteOrphanRows() {
         // 存量含脏数据：nodeKey 为 null 的孤儿行与重复 nodeKey 行，随差量同步一并清理，仅保留首个命中行
-        FlowableNodeConfig nullKeyRow = node(10L, "flow_1", null, "脏数据", NodeType.APPROVAL.name(), 0);
-        FlowableNodeConfig keepRow = node(11L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
-        FlowableNodeConfig dupRow = node(12L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 0);
-        when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of(nullKeyRow, keepRow, dupRow));
+        FlowableNodeConfig nullKeyRow = node(10L, "flow_1", 1, null, "脏数据", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig keepRow = node(11L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        FlowableNodeConfig dupRow = node(12L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        when(mapper.getNodeConfigList(any(FlowableNodeConfig.class))).thenReturn(List.of(nullKeyRow, keepRow, dupRow));
 
-        service.syncFromXml("flow_1", XML_MINIMAL);
+        service.syncFromXml("flow_1", 1, XML_MINIMAL);
 
         // task_1 命中解析结果无变化：无更新；nodeKey 为 null 的行与重复行被清理；XML 中新增节点正常插入
         verify(mapper, never()).updateByIdSelective(any(FlowableNodeConfig.class));
@@ -245,17 +245,17 @@ class FlowableNodeConfigServiceTest {
     @Test
     void syncFromXmlShouldKeepManualConfigAndRefreshCondition() {
         // 存量：网关（旧条件 + 人工配置）与人工配置过的审批节点
-        FlowableNodeConfig gwOld = node(1L, "flow_1", "gw_1", "网关", NodeType.GATEWAY.name(), 2);
+        FlowableNodeConfig gwOld = node(1L, "flow_1", 1, "gw_1", "网关", NodeType.GATEWAY.name(), 2);
         gwOld.setConditionExpr("{\"f_old\":\"${old > 0}\"}");
         gwOld.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
         gwOld.setAssigneeValue("U1");
-        FlowableNodeConfig taskOld = node(2L, "flow_1", "task_1", "审批", NodeType.APPROVAL.name(), 1);
+        FlowableNodeConfig taskOld = node(2L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 1);
         taskOld.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
         taskOld.setAssigneeValue("ROLE_X");
         taskOld.setFormFields("{\"amount\":\"RW\"}");
-        when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of(gwOld, taskOld));
+        when(mapper.getNodeConfigList(any(FlowableNodeConfig.class))).thenReturn(List.of(gwOld, taskOld));
 
-        service.syncFromXml("flow_1", XML_GATEWAY_CONDITIONS);
+        service.syncFromXml("flow_1", 1, XML_GATEWAY_CONDITIONS);
 
         // 网关条件随 XML 更新且人工配置保留
         verify(mapper).updateByIdSelective(org.mockito.ArgumentMatchers.argThat(update -> {
@@ -277,12 +277,12 @@ class FlowableNodeConfigServiceTest {
     @Test
     void syncFromXmlShouldClearConditionWhenRemovedFromXml() {
         // 存量网关带条件，新 XML 已无条件出边 → 条件以空串清除（updateByIdSelective 不写 null）
-        FlowableNodeConfig gwOld = node(1L, "flow_1", "gw_1", "网关", NodeType.GATEWAY.name(), 0);
+        FlowableNodeConfig gwOld = node(1L, "flow_1", 1, "gw_1", "网关", NodeType.GATEWAY.name(), 0);
         gwOld.setConditionExpr("{\"f_big\":\"${amount > 1000}\"}");
-        FlowableNodeConfig endOld = node(2L, "flow_1", "end_1", "结束", NodeType.END.name(), 2);
-        when(mapper.selectByEntity(any(FlowableNodeConfig.class))).thenReturn(List.of(gwOld, endOld));
+        FlowableNodeConfig endOld = node(2L, "flow_1", 1, "end_1", "结束", NodeType.END.name(), 2);
+        when(mapper.getNodeConfigList(any(FlowableNodeConfig.class))).thenReturn(List.of(gwOld, endOld));
 
-        service.syncFromXml("flow_1", XML_GATEWAY_NO_CONDITION);
+        service.syncFromXml("flow_1", 1, XML_GATEWAY_NO_CONDITION);
 
         // 网关条件清除为空串；end 节点仅顺序变化（0/2 → 1）随更新
         verify(mapper).updateByIdSelective(org.mockito.ArgumentMatchers.argThat(update -> {

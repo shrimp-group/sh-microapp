@@ -50,7 +50,9 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
         }
         log.info("节点配置差量同步开始: processCode={}, processVersion={}, xmlNodes={}", processCode, processVersion, parsedNodes.size());
 
-        Map<String, FlowableNodeConfig> oldMap = selectByProcessCodeAndVersion(processCode, processVersion).stream()
+        List<FlowableNodeConfig> oldRows = selectByProcessCodeAndVersion(processCode, processVersion);
+        // 首个命中行用于差异比对；nodeKey 为 null 的孤儿行与重复 nodeKey 的脏行不进 map，后续一并清理
+        Map<String, FlowableNodeConfig> oldMap = oldRows.stream()
                 .filter(n -> n.getNodeKey() != null)
                 .collect(Collectors.toMap(FlowableNodeConfig::getNodeKey, n -> n, (a, b) -> a));
 
@@ -91,12 +93,12 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
                 updates.add(old);
             }
         }
-        // 保留：nodeKey 命中本次解析的存量行；其余（nodeKey 为 null 或重复的脏行）一并清理
+        // 保留：nodeKey 命中本次解析的首个存量行；其余（nodeKey 为 null、重复脏行、XML 已移除节点）一并清理
         Set<Long> retainIds = oldMap.values().stream()
                 .filter(n -> parsedKeys.contains(n.getNodeKey()))
                 .map(BaseEntity::getId)
                 .collect(Collectors.toSet());
-        List<Long> deleteIds = oldMap.values().stream()
+        List<Long> deleteIds = oldRows.stream()
                 .map(BaseEntity::getId)
                 .filter(id -> !retainIds.contains(id))
                 .toList();
