@@ -89,6 +89,20 @@ class DagExpressionEvaluatorTest {
     }
 
     @Test
+    void shouldEvaluateStringOrderComparison() {
+        // 非数值字符串按字典序比较
+        assertTrue(evaluator.evaluate("'b' > 'a'", ctx(), outs()));
+        assertTrue(evaluator.evaluate("'a' < 'b'", ctx(), outs()));
+    }
+
+    @Test
+    void shouldEvaluateNumericStringComparison() {
+        // 数字字符串按数值比较（'9' < '10'，字典序会误判）
+        assertTrue(evaluator.evaluate("'9' < '10'", ctx(), outs()));
+        assertTrue(evaluator.evaluate("'10' > '9'", ctx(), outs()));
+    }
+
+    @Test
     void shouldReturnFalseWhenOrderedCompareWithNull() {
         // 有序比较任一侧为 null 一律 false
         assertEquals(false, evaluator.evaluate("${ctx.empty} > 1", ctx(), outs()));

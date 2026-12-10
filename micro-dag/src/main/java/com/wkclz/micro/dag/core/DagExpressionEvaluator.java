@@ -75,7 +75,7 @@ public class DagExpressionEvaluator {
             for (String w : words) {
                 if (rest.startsWith(w)
                     && (w.length() > 1 || !isWordChar(i + 1, expr))) { // 单字符 > < 需防误切 and/or 内部字母场景由顺序保证
-                    tokens.add(new Token(tokenTypeOf(w), w));
+                    tokens.add(new Token(KEYWORD_TYPES.get(w), w));
                     i += w.length();
                     matched = true;
                     break;
@@ -91,14 +91,14 @@ public class DagExpressionEvaluator {
         return pos < expr.length() && Character.isLetter(expr.charAt(pos));
     }
 
-    private TokenType tokenTypeOf(String w) {
-        return switch (w) {
-            case "and", "or", ">=", "<=", "==", "!=", ">", "<" -> TokenType.OP;
-            case "true", "false" -> TokenType.BOOLEAN;
-            case "null" -> TokenType.NULL;
-            default -> throw new IllegalStateException(w);
-        };
-    }
+    /** 词法映射：键与 words 词表保持一致，get 必非 null */
+    private static final Map<String, TokenType> KEYWORD_TYPES = Map.ofEntries(
+        Map.entry(">=", TokenType.OP), Map.entry("<=", TokenType.OP),
+        Map.entry("==", TokenType.OP), Map.entry("!=", TokenType.OP),
+        Map.entry(">", TokenType.OP), Map.entry("<", TokenType.OP),
+        Map.entry("and", TokenType.OP), Map.entry("or", TokenType.OP),
+        Map.entry("true", TokenType.BOOLEAN), Map.entry("false", TokenType.BOOLEAN),
+        Map.entry("null", TokenType.NULL));
 
     private static DagExpressionException err(String expr, int pos, String msg) {
         DagExpressionException ex = new DagExpressionException("表达式语法错误，位置 " + pos + "：" + msg + "，表达式：" + expr);
@@ -194,13 +194,11 @@ public class DagExpressionEvaluator {
         }
 
         boolean compare(Object left, String op, Object right) {
+            // op 已由 parseCompare 白名单校验（== != > >= < <=），无需 default 分支
             boolean eq = Objects.equals(asString(left), asString(right)) && numericEqualsAware(left, right);
-            return switch (op) {
-                case "==" -> eq;
-                case "!=" -> !eq;
-                case ">", ">=", "<", "<=" -> compareOrdered(left, op, right);
-                default -> throw new IllegalStateException(op);
-            };
+            if ("==".equals(op)) { return eq; }
+            if ("!=".equals(op)) { return !eq; }
+            return compareOrdered(left, op, right);
         }
 
         /** 数值优先比较：两边均可转数值按数值，否则按字符串字典序 */
@@ -213,13 +211,10 @@ public class DagExpressionEvaluator {
             int cmp = (ln != null && rn != null)
                 ? ln.compareTo(rn)
                 : asString(left).compareTo(asString(right));
-            return switch (op) {
-                case ">" -> cmp > 0;
-                case ">=" -> cmp >= 0;
-                case "<" -> cmp < 0;
-                case "<=" -> cmp <= 0;
-                default -> throw new IllegalStateException(op);
-            };
+            if (">".equals(op)) { return cmp > 0; }
+            if (">=".equals(op)) { return cmp >= 0; }
+            if ("<".equals(op)) { return cmp < 0; }
+            return cmp <= 0; // "<="
         }
 
         /** == / != 数值语义：'3' == 3.0 视为相等 */

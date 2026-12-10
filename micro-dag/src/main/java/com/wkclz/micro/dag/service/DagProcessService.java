@@ -42,7 +42,7 @@ public class DagProcessService extends BaseService<DagProcess, DagProcessMapper>
     @Resource
     private RedisIdGenerator idGenerator;
 
-    /** 新建流程：主表插行 + 创建 v0 草稿（节点/边/校验由版本域统一处理） */
+    /** 新建流程：主表插行 + 创建首发草稿（v1）（节点/边/校验由版本域统一处理） */
     @Transactional
     public ProcessCreateResp create(ProcessCreateReq req) {
         log.info("micro-dag: 新建流程 dagName={}", req.getDagName());

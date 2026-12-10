@@ -17,6 +17,7 @@ import com.wkclz.micro.dag.bean.req.ProcessVersionUpdateReq;
 import com.wkclz.micro.dag.bean.resp.ProcessVersionDetailResp;
 import com.wkclz.micro.dag.bean.resp.ProcessVersionResp;
 import com.wkclz.micro.dag.core.DagValidator;
+import com.wkclz.micro.dag.helper.DagVersionHelper;
 import com.wkclz.micro.dag.mapper.DagEdgeMapper;
 import com.wkclz.micro.dag.mapper.DagNodeMapper;
 import com.wkclz.micro.dag.mapper.DagProcessMapper;
@@ -92,7 +93,7 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
         return process == null ? null : process.getDagName();
     }
 
-    /** 创建草稿：基于提交内容落 v0 草稿并同步主表名称；流程不存在/已有草稿抛 ValidationException */
+    /** 创建草稿：基于提交内容落草稿（版本号=最后发布版本+1，首发为 1）并同步主表名称；流程不存在/已有草稿抛 ValidationException */
     @Transactional
     public Long createDraft(ProcessVersionCreateReq req) {
         log.info("micro-dag: 创建草稿 dagCode={} dagName={}", req.getDagCode(), req.getDagName());
@@ -107,14 +108,17 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
         }
         DagDefModel def = buildAndValidateDef(req.getDagName(), req.getNodes(), req.getEdges());
 
+        DagProcessVersion query = new DagProcessVersion();
+        query.setDagCode(req.getDagCode());
+        DagProcessVersion latest = DagVersionHelper.maxVersionOf(selectByEntity(query), ProcessStatus.PUBLISHED.name());
         DagProcessVersion draft = new DagProcessVersion();
         draft.setDagCode(req.getDagCode());
-        draft.setDagVersion(0);
+        draft.setDagVersion(latest == null ? 1 : latest.getDagVersion() + 1);
         draft.setStatus(ProcessStatus.DRAFT.name());
         try {
             insert(draft);
         } catch (DuplicateKeyException e) {
-            // uk_code_version 唯一索引硬约束：并发创建草稿（并发竞争未抢到，异常已反馈调用方）
+            // uk_code_version 唯一索引硬约束：并发创建算出相同版本号仍被拦截
             log.warn("micro-dag: 并发创建草稿冲突 dagCode={}", req.getDagCode(), e);
             throw ValidationException.of("已有编辑中草稿，请刷新列表");
         }
@@ -163,7 +167,7 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
         processMapper.updateById(process);
     }
 
-    /** 发布：全量校验 + 版本递增重挂，节点/边行随版本重挂，返回发布版本号 */
+    /** 发布：全量校验 + 发布版本号=最后发布版本+1，节点/边行随发布版本重挂（兼容存量 v0 草稿） */
     @Transactional
     public Integer publish(Long id) {
         log.info("micro-dag: 发布版本 id={}", id);
@@ -182,16 +186,11 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
 
         DagProcessVersion query = new DagProcessVersion();
         query.setDagCode(entity.getDagCode());
-        int maxVersion = 0;
-        for (DagProcessVersion d : selectByEntity(query)) {
-            int v = d.getDagVersion() == null ? 0 : d.getDagVersion();
-            if (v > maxVersion) {
-                maxVersion = v;
-            }
-        }
-        // 节点/边行仍挂在旧版本上：先删旧版本行，版本号提升后按新版本重建，保证 load 新版本可查
+        DagProcessVersion latest = DagVersionHelper.maxVersionOf(selectByEntity(query), ProcessStatus.PUBLISHED.name());
+        int target = latest == null ? 1 : latest.getDagVersion() + 1;
+        // 节点/边行仍挂在旧版本上：先删旧版本行，版本号提升后按新版本重建，保证 load 新版本可查（兼容存量 v0 草稿发布时自动升为正确版本号）
         deleteNodesAndEdges(entity.getDagCode(), entity.getDagVersion());
-        entity.setDagVersion(maxVersion + 1);
+        entity.setDagVersion(target);
         entity.setStatus(ProcessStatus.PUBLISHED.name());
         updateById(entity);
         rebuildNodesAndEdges(entity, def);

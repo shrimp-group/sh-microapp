@@ -91,9 +91,14 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
                 updates.add(old);
             }
         }
-        List<Long> deleteIds = oldMap.values().stream()
-                .filter(n -> !parsedKeys.contains(n.getNodeKey()))
+        // 保留：nodeKey 命中本次解析的存量行；其余（nodeKey 为 null 或重复的脏行）一并清理
+        Set<Long> retainIds = oldMap.values().stream()
+                .filter(n -> parsedKeys.contains(n.getNodeKey()))
                 .map(BaseEntity::getId)
+                .collect(Collectors.toSet());
+        List<Long> deleteIds = oldMap.values().stream()
+                .map(BaseEntity::getId)
+                .filter(id -> !retainIds.contains(id))
                 .toList();
 
         if (!inserts.isEmpty()) {

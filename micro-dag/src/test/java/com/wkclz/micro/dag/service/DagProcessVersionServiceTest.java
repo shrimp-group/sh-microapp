@@ -158,6 +158,7 @@ class DagProcessVersionServiceTest {
         when(edgeMapper.selectByEntity(any())).thenReturn(List.of(edgeRow("start", "a"), edgeRow("a", "end")));
         DagProcessVersion existing = new DagProcessVersion();
         existing.setDagVersion(1);
+        existing.setStatus("PUBLISHED");
         when(mapper.selectByEntity(any())).thenReturn(List.of(existing));
 
         Integer v = service.publish(1L);
@@ -173,6 +174,28 @@ class DagProcessVersionServiceTest {
     }
 
     @Test
+    void publish_firstVersion() {
+        // 存量 v0 草稿、无已发布版本 → 发布为 v1（v0 兼容路径 + 首发语义）
+        DagProcessVersion d = version();
+        when(mapper.selectById(1L)).thenReturn(d);
+        when(mapper.selectOneByEntity(any())).thenReturn(d);
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of(
+            nodeRow("start", NodeType.START.getCode(), null), nodeRow("a", null, "h1"),
+            nodeRow("end", NodeType.END.getCode(), null)));
+        when(edgeMapper.selectByEntity(any())).thenReturn(List.of(edgeRow("start", "a"), edgeRow("a", "end")));
+        when(mapper.selectByEntity(any())).thenReturn(List.of());
+
+        Integer v = service.publish(1L);
+
+        assertEquals(1, v);
+        ArgumentCaptor<DagNode> nodeCaptor = ArgumentCaptor.forClass(DagNode.class);
+        verify(nodeMapper, times(3)).insert(nodeCaptor.capture());
+        for (DagNode row : nodeCaptor.getAllValues()) {
+            assertEquals(1, row.getDagVersion());
+        }
+    }
+
+    @Test
     void createDraftOk() {
         when(processMapper.selectOneByEntity(any())).thenReturn(process());
         // insert 回填 id（BaseService.insert 依赖 mapper.insert，mock 场景需手动回填）
@@ -184,19 +207,46 @@ class DagProcessVersionServiceTest {
         // rebuildNodesAndEdges 先删后插：删除前的查询返回空列表
         when(nodeMapper.selectByEntity(any())).thenReturn(List.of());
         when(edgeMapper.selectByEntity(any())).thenReturn(List.of());
+        // 无已发布版本 → 首发草稿版本号为 1
+        when(mapper.selectByEntity(any())).thenReturn(List.of());
 
         Long id = service.createDraft(createReq("d1", "新名"));
 
         assertNotNull(id);
         ArgumentCaptor<DagProcessVersion> cap = ArgumentCaptor.forClass(DagProcessVersion.class);
         verify(mapper).insert(cap.capture());
-        assertEquals(0, cap.getValue().getDagVersion());
+        assertEquals(1, cap.getValue().getDagVersion());
         assertEquals(ProcessStatus.DRAFT.name(), cap.getValue().getStatus());
         // 名称同步主表
         ArgumentCaptor<DagProcess> pCap = ArgumentCaptor.forClass(DagProcess.class);
         verify(processMapper).updateById(pCap.capture());
         assertEquals("新名", pCap.getValue().getDagName());
         verify(nodeMapper, times(3)).insert(any());
+    }
+
+    @Test
+    void createDraft_afterPublished() {
+        when(processMapper.selectOneByEntity(any())).thenReturn(process());
+        when(mapper.insert(any(DagProcessVersion.class))).thenAnswer(inv -> {
+            DagProcessVersion v = inv.getArgument(0);
+            v.setId(201L);
+            return 1;
+        });
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of());
+        when(edgeMapper.selectByEntity(any())).thenReturn(List.of());
+        // 已存在发布版本 v2 → 新草稿版本号为 3
+        DagProcessVersion published = new DagProcessVersion();
+        published.setDagCode("d1");
+        published.setDagVersion(2);
+        published.setStatus(ProcessStatus.PUBLISHED.name());
+        when(mapper.selectByEntity(any())).thenReturn(List.of(published));
+
+        service.createDraft(createReq("d1", "新名"));
+
+        ArgumentCaptor<DagProcessVersion> cap = ArgumentCaptor.forClass(DagProcessVersion.class);
+        verify(mapper).insert(cap.capture());
+        assertEquals(3, cap.getValue().getDagVersion());
+        assertEquals(ProcessStatus.DRAFT.name(), cap.getValue().getStatus());
     }
 
     @Test
