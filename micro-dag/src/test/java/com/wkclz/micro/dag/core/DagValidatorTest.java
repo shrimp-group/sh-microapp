@@ -547,6 +547,25 @@ class DagValidatorTest {
         return registry;
     }
 
+    /** 含 DATETIME 参数自定义 handler 的注册表：覆盖 DATETIME 强校验分支 */
+    private NodeHandlerRegistry registryWithDatetime() {
+        NodeHandlerRegistry registry = new NodeHandlerRegistry();
+        NodeHandler dtHandler = new NodeHandler() {
+            @Override
+            public String nodeCode() { return "h-dt"; }
+            @Override
+            public NodeResult execute(NodeContext ctx) { return NodeResult.ok(Map.of()); }
+            @Override
+            public List<NodeParamDef> paramSchema() {
+                return List.of(NodeParamDef.of("someTime", "时间",
+                    com.wkclz.micro.dag.bean.enums.NodeParamType.DATETIME));
+            }
+        };
+        ReflectionTestUtils.setField(registry, "handlerList", List.of(dtHandler));
+        registry.init();
+        return registry;
+    }
+
     @Test
     void shouldRejectMissingCronWhenTriggerTypeTimer() {
         DagDefModel def = new DagDefModel();
@@ -578,13 +597,13 @@ class DagValidatorTest {
     }
 
     @Test
-    void shouldRejectDelayMsOutOfRange() {
+    void shouldRejectDelayHoursOutOfRange() {
         DagDefModel def = new DagDefModel();
         def.setDagCode("d1");
         def.setDagVersion(1);
         NodeDef t = node("t");
         t.setHandler(SystemHandler.TIMER.getCode());
-        t.setParams(Map.of("delayMs", 90000000));   // 超出 [0, 86400000]
+        t.setParams(Map.of("delayHours", 25));   // 超出 [0, 24]
         def.setNodes(List.of(specialNode("start", NodeType.START.getCode()), t,
             specialNode("end", NodeType.END.getCode())));
         def.setEdges(List.of(edge("start", "t"), edge("t", "end")));
@@ -594,17 +613,18 @@ class DagValidatorTest {
     }
 
     @Test
-    void shouldRejectBadDelayUntil() {
+    void shouldRejectBadDatetimeViaSchema() {
+        // DATETIME 强校验：自定义 handler 声明 DATETIME 参数传非法值
         DagDefModel def = new DagDefModel();
         def.setDagCode("d1");
         def.setDagVersion(1);
         NodeDef t = node("t");
-        t.setHandler(SystemHandler.TIMER.getCode());
-        t.setParams(Map.of("delayUntil", "not-a-time"));
+        t.setHandler("h-dt");
+        t.setParams(Map.of("someTime", "not-a-time"));
         def.setNodes(List.of(specialNode("start", NodeType.START.getCode()), t,
             specialNode("end", NodeType.END.getCode())));
         def.setEdges(List.of(edge("start", "t"), edge("t", "end")));
-        List<String> errors = validator.validate(def, systemRegistry());
+        List<String> errors = validator.validate(def, registryWithDatetime());
         assertEquals(1, errors.size());
         assertTrue(errors.get(0).contains("非法"));
     }
@@ -698,10 +718,18 @@ class DagValidatorTest {
         start.setParams(Map.of("triggerType", "TIMER", "cron", "0 0 2 * * *"));
         NodeDef t = node("t");
         t.setHandler(SystemHandler.TIMER.getCode());
-        t.setParams(Map.of("delayUntil", "2026-12-31T00:00:00"));
+        t.setParams(Map.of("cron", "0 30 3 * * *"));
         def.setNodes(List.of(start, t, specialNode("end", NodeType.END.getCode())));
         def.setEdges(List.of(edge("start", "t"), edge("t", "end")));
         assertTrue(validator.validate(def, systemRegistry()).isEmpty());
+
+        NodeDef dt = node("dt");
+        dt.setHandler("h-dt");
+        dt.setParams(Map.of("someTime", "2026-12-31T00:00:00"));
+        def.setNodes(List.of(specialNode("start", NodeType.START.getCode()), dt,
+            specialNode("end", NodeType.END.getCode())));
+        def.setEdges(List.of(edge("start", "dt"), edge("dt", "end")));
+        assertTrue(validator.validate(def, registryWithDatetime()).isEmpty());
     }
 
     @Test

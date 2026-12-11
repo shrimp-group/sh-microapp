@@ -13,9 +13,9 @@ import com.wkclz.micro.dag.bean.enums.NodeStatus;
 import com.wkclz.micro.dag.bean.enums.SystemHandler;
 import com.wkclz.micro.dag.mapper.DagNodeInstanceMapper;
 import com.wkclz.micro.dag.utils.ParamUtils;
-import com.wkclz.micro.dag.utils.TimeUtils;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -27,14 +27,14 @@ import java.util.stream.Collectors;
 
 /**
  * system-timer 定时器节点：触发前校验直接上游完成状态（SUCCESS/SKIPPED 视为完成），
- * 按 delayMs / delayUntil 等待到点后成功；到点时间具 24h 有效期——24h 内错过立即执行，超期置失败等人工干预
+ * 按 时/分/秒 延时与 cron 等待到点后成功（target 取两者较晚者）
  * 分片 sleep（200ms 步长）+ 协作式中断检查；等待时长以 nanoTime 单调时钟计量，不受系统时钟抖动影响
  */
 @Slf4j
 @Component
 public class SystemTimerHandler implements NodeHandler {
 
-    /** 上限 24h（兼作到点有效期窗口） */
+    /** 上限 24h */
     private static final long MAX_DELAY_MS = 86400000L;
     private static final long STEP_MS = 200;
 
@@ -66,21 +66,16 @@ public class SystemTimerHandler implements NodeHandler {
         if (upstreamFail != null) {
             return upstreamFail;
         }
-        long delayMs = resolveDelayMs(params.get("delayMs"));
+        long delayMs = resolveDelayMs(params);
         long waitMs = delayMs;
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime target = now.plus(delayMs, ChronoUnit.MILLIS);
-        if (params.get("delayUntil") != null) {
-            LocalDateTime until = resolveDelayUntil(params.get("delayUntil").toString());
-            // 到点有效期：绝对到点错过超 24h 置失败等人工干预；24h 内错过走现有等待循环自然立即成功（waitedMs=0）
-            if (until.isBefore(now.minus(Duration.ofMillis(MAX_DELAY_MS)))) {
-                log.warn("system-timer: 定时任务已过期超过 1 天 instance={} node={} target={}",
-                    ctx.getInstanceCode(), ctx.getNodeCode(), until);
-                return NodeResult.fail(Map.of("msg", "定时任务已过期超过 1 天: target=" + until));
-            }
-            if (until.isAfter(target)) {
-                target = until;
-                waitMs = Math.max(waitMs, Duration.between(now, until).toMillis());
+        if (params.get("cron") != null) {
+            CronExpression cron = resolveCron(params.get("cron").toString());
+            LocalDateTime nextFire = cron.next(now);
+            if (nextFire != null && nextFire.isAfter(target)) {
+                target = nextFire;
+                waitMs = Math.max(waitMs, Duration.between(now, nextFire).toMillis());
             }
         }
         long startNanos = System.nanoTime();
@@ -124,30 +119,42 @@ public class SystemTimerHandler implements NodeHandler {
     @Override
     public List<NodeParamDef> paramSchema() {
         return List.of(
-            NodeParamDef.of("delayMs", "延时(ms)", NodeParamType.NUMBER)
-                .range(0L, MAX_DELAY_MS).help("与到点时间二选一，取较晚者"),
-            NodeParamDef.of("delayUntil", "到点时间", NodeParamType.DATETIME)
-                .placeholder("ISO-8601，如 2026-11-19T12:00:00")
+            NodeParamDef.of("delayHours", "延时(时)", NodeParamType.NUMBER)
+                .range(0L, 24L).help("时/分/秒 相加为总延时，上限 24h，与 cron 取较晚者"),
+            NodeParamDef.of("delayMinutes", "延时(分)", NodeParamType.NUMBER)
+                .range(0L, 59L),
+            NodeParamDef.of("delaySeconds", "延时(秒)", NodeParamType.NUMBER)
+                .range(0L, 59L),
+            NodeParamDef.of("cron", "cron 表达式", NodeParamType.CRON)
+                .placeholder("0 0 2 * * *（Spring 6 域）")
+                .help("等待到下一个 cron 触发点，与延时取较晚者")
         );
     }
 
-    /** 解析 delayMs：缺省 0，上限 86400000，非法值抛校验异常 */
-    long resolveDelayMs(Object v) {
-        if (v == null) {
-            return 0;
-        }
-        long ms = ParamUtils.parseLongParam(v, "system-timer delayMs");
+    /** 解析时/分/秒三参数合成总延时：缺省 0，上限 86400000（24h），非法值抛校验异常 */
+    long resolveDelayMs(Map<String, Object> params) {
+        long hours = delayPart(params.get("delayHours"), "delayHours");
+        long minutes = delayPart(params.get("delayMinutes"), "delayMinutes");
+        long seconds = delayPart(params.get("delaySeconds"), "delaySeconds");
+        long ms = hours * 3_600_000L + minutes * 60_000L + seconds * 1_000L;
         return Math.min(Math.max(ms, 0), MAX_DELAY_MS);
     }
 
-    /** 解析 delayUntil：先 LocalDateTime.parse，失败再 Instant.parse（转系统时区），仍失败抛校验异常 */
-    LocalDateTime resolveDelayUntil(String v) {
+    /** 单段延时解析：null 视为 0，非数值抛校验异常 */
+    private long delayPart(Object v, String key) {
+        if (v == null) {
+            return 0;
+        }
+        return ParamUtils.parseLongParam(v, "system-timer " + key);
+    }
+
+    /** 解析 cron：Spring 6 域 CronExpression，非法抛校验异常 */
+    CronExpression resolveCron(String v) {
         try {
-            return TimeUtils.parseFlexibleDateTime(v.trim());
-        } catch (Exception e) {
-            // 参数校验类可容忍失败，降级 warn
-            log.warn("system-timer: delayUntil 参数非法 value={}", v, e);
-            throw ValidationException.of("system-timer delayUntil 参数非法（需 ISO-8601 时间）: " + v);
+            return CronExpression.parse(v.trim());
+        } catch (IllegalArgumentException e) {
+            log.warn("system-timer: cron 参数非法 value={}", v, e);
+            throw ValidationException.of("system-timer cron 参数非法（Spring 6 域）: " + v);
         }
     }
 }

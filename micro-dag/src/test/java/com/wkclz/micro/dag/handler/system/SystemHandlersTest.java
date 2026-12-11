@@ -14,7 +14,6 @@ import com.wkclz.micro.dag.mapper.DagNodeInstanceMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -122,15 +121,15 @@ class SystemHandlersTest {
     // ---------- system-timer ----------
 
     @Test
-    void timerDelaysConfiguredMs() throws Exception {
+    void timerDelaysConfiguredHms() throws Exception {
         SystemTimerHandler handler = new SystemTimerHandler();
         assertEquals(SystemHandler.TIMER.getCode(), handler.nodeCode());
         assertEquals("系统-定时器", handler.nodeName());
         assertEquals(NodeCategory.SYSTEM, handler.category());
         long start = System.currentTimeMillis();
-        NodeResult result = handler.execute(ctx("{\"delayMs\":250}", null));
-        assertTrue(System.currentTimeMillis() - start >= 250);
-        assertTrue((Long) result.getOutput().get("waitedMs") >= 250);
+        NodeResult result = handler.execute(ctx("{\"delayMinutes\":0,\"delaySeconds\":1}", null));
+        assertTrue(System.currentTimeMillis() - start >= 900);
+        assertTrue((Long) result.getOutput().get("waitedMs") >= 900);
         assertNotNull(result.getOutput().get("targetTime"));
     }
 
@@ -142,27 +141,12 @@ class SystemHandlersTest {
     }
 
     @Test
-    void timerDelayUntilPastSucceedsImmediately() throws Exception {
-        SystemTimerHandler handler = new SystemTimerHandler();
-        String past = LocalDateTime.now().minusHours(1).toString();
-        NodeResult result = handler.execute(ctx("{\"delayUntil\":\"" + past + "\"}", null));
-        assertEquals(0L, result.getOutput().get("waitedMs"));
-    }
-
-    @Test
-    void timerInvalidDelayUntilRejected() {
-        SystemTimerHandler handler = new SystemTimerHandler();
-        assertThrows(ValidationException.class, () -> handler.execute(ctx("{\"delayUntil\":\"not-a-time\"}", null)));
-    }
-
-    @Test
     void timerUpstreamSkippedCountsAsDone() throws Exception {
         DagNodeInstanceMapper mapper = mock(DagNodeInstanceMapper.class);
         when(mapper.listByInstanceCode("INS-1")).thenReturn(List.of(node("u1", NodeStatus.SKIPPED.name())));
-        String past = LocalDateTime.now().minusHours(2).toString();
         NodeResult result = timerHandler(mapper)
-            .execute(ctx("{\"upstreams\":[\"u1\"],\"delayUntil\":\"" + past + "\"}", null));
-        // 上游 SKIPPED 视为完成，到点时间 2h 前在 24h 内 → 立即成功
+            .execute(ctx("{\"upstreams\":[\"u1\"]}", null));
+        // 上游 SKIPPED 视为完成，无延时参数 → 立即成功
         assertEquals(0L, result.getOutput().get("waitedMs"));
     }
 
@@ -177,26 +161,6 @@ class SystemHandlersTest {
         String msg = String.valueOf(result.getOutput().get("msg"));
         assertTrue(msg.contains("nodeA=RUNNING"));
         assertTrue(msg.contains("nodeB=FAILED"));
-    }
-
-    @Test
-    void timerExpiredTargetFails() throws Exception {
-        String expired = LocalDateTime.now().minusDays(2).toString();
-        NodeResult result = timerHandler(null)
-            .execute(ctx("{\"delayUntil\":\"" + expired + "\"}", null));
-        assertFalse(result.isSuccess());
-        assertTrue(String.valueOf(result.getOutput().get("msg")).contains("定时任务已过期超过 1 天"));
-    }
-
-    @Test
-    void timerDelayUntilFuture_waitsUntilTarget() throws Exception {
-        // 未来到点时间晚于 now+delayMs：按 delayUntil 等待
-        SystemTimerHandler handler = new SystemTimerHandler();
-        String future = LocalDateTime.now().plusSeconds(1).toString();
-        long start = System.currentTimeMillis();
-        NodeResult result = handler.execute(ctx("{\"delayUntil\":\"" + future + "\"}", null));
-        assertTrue(System.currentTimeMillis() - start >= 900);
-        assertTrue((Long) result.getOutput().get("waitedMs") >= 900);
     }
 
     @Test
@@ -215,11 +179,11 @@ class SystemHandlersTest {
     void timerUpstreamsMissingBehavesAsBefore() throws Exception {
         // upstreams 缺失或为空 → 与现状一致，走正常等待路径
         long start = System.currentTimeMillis();
-        NodeResult result = timerHandler(null).execute(ctx("{\"delayMs\":50}", null));
-        assertTrue(System.currentTimeMillis() - start >= 50);
-        assertTrue((Long) result.getOutput().get("waitedMs") >= 50);
-        NodeResult result2 = timerHandler(null).execute(ctx("{\"upstreams\":[],\"delayMs\":50}", null));
-        assertTrue((Long) result2.getOutput().get("waitedMs") >= 50);
+        NodeResult result = timerHandler(null).execute(ctx("{\"delaySeconds\":1}", null));
+        assertTrue(System.currentTimeMillis() - start >= 900);
+        assertTrue((Long) result.getOutput().get("waitedMs") >= 900);
+        NodeResult result2 = timerHandler(null).execute(ctx("{\"upstreams\":[],\"delaySeconds\":1}", null));
+        assertTrue((Long) result2.getOutput().get("waitedMs") >= 900);
     }
 
     // ---------- 参数 schema 声明 ----------
@@ -246,11 +210,55 @@ class SystemHandlersTest {
     void timerParamSchemaDeclared() {
         SystemTimerHandler handler = new SystemTimerHandler();
         List<NodeParamDef> schema = handler.paramSchema();
-        assertEquals(2, schema.size());
-        NodeParamDef delayMs = schema.get(0);
-        assertEquals("delayMs", delayMs.getKey());
-        assertEquals(0L, delayMs.getMin());
-        assertEquals(86400000L, delayMs.getMax());
-        assertEquals(NodeParamType.DATETIME, schema.get(1).getType());
+        assertEquals(4, schema.size());
+        NodeParamDef delayHours = schema.get(0);
+        assertEquals("delayHours", delayHours.getKey());
+        assertEquals(0L, delayHours.getMin());
+        assertEquals(24L, delayHours.getMax());
+        assertEquals("delayMinutes", schema.get(1).getKey());
+        assertEquals(0L, schema.get(1).getMin());
+        assertEquals(59L, schema.get(1).getMax());
+        assertEquals("delaySeconds", schema.get(2).getKey());
+        assertEquals(0L, schema.get(2).getMin());
+        assertEquals(59L, schema.get(2).getMax());
+        assertEquals(NodeParamType.CRON, schema.get(3).getType());
+    }
+
+    @Test
+    void timerDelayHmsSummed() {
+        // 时/分/秒 相加合成总延时
+        SystemTimerHandler handler = new SystemTimerHandler();
+        assertEquals(3_661_000L, handler.resolveDelayMs(Map.of("delayHours", 1, "delayMinutes", 1, "delaySeconds", 1)));
+        assertEquals(123_000L, handler.resolveDelayMs(Map.of("delayMinutes", 2, "delaySeconds", 3)));
+        assertEquals(0L, handler.resolveDelayMs(Map.of()));
+    }
+
+    @Test
+    void timerDelayHmsClampedTo24h() {
+        // 总延时超过 24h 封顶
+        SystemTimerHandler handler = new SystemTimerHandler();
+        assertEquals(86_400_000L, handler.resolveDelayMs(Map.of("delayHours", 30)));
+    }
+
+    @Test
+    void timerDelayHmsInvalidRejected() {
+        SystemTimerHandler handler = new SystemTimerHandler();
+        assertThrows(ValidationException.class, () -> handler.resolveDelayMs(Map.of("delayMinutes", "abc")));
+    }
+
+    @Test
+    void timerCronWaitsUntilNextFire() throws Exception {
+        // 每秒触发一次的 cron：下一触发点在 1s 内，等待到点成功
+        SystemTimerHandler handler = new SystemTimerHandler();
+        NodeResult result = handler.execute(ctx("{\"cron\":\"* * * * * *\"}", null));
+        assertTrue(result.isSuccess());
+        assertTrue((Long) result.getOutput().get("waitedMs") >= 0);
+        assertNotNull(result.getOutput().get("targetTime"));
+    }
+
+    @Test
+    void timerCronInvalidRejected() {
+        SystemTimerHandler handler = new SystemTimerHandler();
+        assertThrows(ValidationException.class, () -> handler.execute(ctx("{\"cron\":\"not-a-cron\"}", null)));
     }
 }

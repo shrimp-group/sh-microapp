@@ -120,7 +120,7 @@ public class DataFetchHandler implements NodeHandler {
 - 就绪领取唯一入口：DagScheduler.scan() 的 casClaim，防重复执行
 - 故障转移：租约过期 → attempt ≤ maxRetry 重置 PENDING 重派，耗尽置 FAILED
 - 分支：上游完成后对出边求值（`${ctx.*}` / `${out.<node>.*}` + 比较 + and/or），不满足级联 SKIPPED；级联跳过仅在全部入边确定性不满足时触发，未定状态（FAILED/PENDING/RUNNING/RETRYING）下游保持 PENDING 等待
-- 系统 handler（handler/system 包，category=SYSTEM）：system-start（透传入参，支持 TIMER 触发）/ system-end / system-branch（出边求值明细）/ system-timer（到点成功，24h 有效期，上游完成校验）
+- 系统 handler（handler/system 包，category=SYSTEM）：system-start（透传入参，支持 TIMER 触发）/ system-end / system-branch（出边求值明细）/ system-timer（到点成功，上游完成校验，时/分/秒延时与 cron 取较晚者）
 - 开始节点时间驱动：START params `{"triggerType":"TIMER","cron":"0 0 2 * * *"}`，DagTriggerScheduler 到点自动 launch，幂等 traceCode=`TIMER-{dagCode}-v{version}-{触发时间}`，Redis 锁防集群竞争
 - 过程日志：ctx.log(message) 内存缓冲（上限 dag.log.max-chars），flusher 定时落库 NODE_LOG（log_text 独立字段），节点终态 finally 兜底 flush
 - 重跑清理钩子：重跑目标 attempt > 0 → cleanup_flag=1 → 执行前先调 handler.cleanup
@@ -131,7 +131,7 @@ public class DataFetchHandler implements NodeHandler {
 | 问题 | 原因/解决 |
 |------|-----------|
 | 节点一直 PENDING | 上游未定状态（FAILED/RETRYING）下游等待；实例无在途节点时置 FAILED，需人工 rerun/rerun-from 恢复 |
-| 定时器节点超期失败 | system-timer 到点时间 24h 有效期，超期置失败等人工干预 |
+| 定时器节点一直等待 | system-timer 按 时/分/秒延时与 cron 较晚者等待，cron 写错粒度（如年度）会长时间占用 worker，可中断干预 |
 | demo-script-exec 未注册 | GraalJS 依赖为 optional，版本须与运行 JDK 匹配（23.x 不兼容 JDK 25） |
 | cron 触发不生效 | dag.enabled=false 或 dag.trigger.enabled=false 时触发器不运行；triggerType=TIMER 时 cron 必填且可解析 |
 | 手动 skip 后下游未执行 | SKIPPED 上游 satisfiesDownstream=true；实例 RUNNING 时手动 skip PENDING 节点本就不级联，跳过补救仅针对被连锁 SKIPPED 的下游 |
