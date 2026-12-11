@@ -109,7 +109,7 @@
 | `micro-dbview` | 数据库管理 | `/micro-dbview` | 多数据源管理/元数据查询/SQL 分级权限执行/DDL 操作/表结构对比同步（schemadiff） |
 | `micro-report` | 报表管理 | `/micro-report` | SQL 报表定义/参数与结果字段管理/动态查询执行/Excel 导出 |
 | `micro-flowable` | 流程引擎 | `/micro-flowable` | 对接 sh-flowable-server（依赖 sh-flowable-client SDK），封装流程定义/流程实例/任务/历史等能力 |
-| `micro-dag` | 业务编排 | `/micro-dag` | DAG 定义/发布、分布式对等调度、失败重试、人工干预治理、节点分类（SYSTEM/DEMO/BUSINESS）、系统节点 handler 化（开始/结束/分支/定时器）、开始节点时间驱动（cron 定时发起）、handler 显式失败语义（NodeResult.fail）、过程日志上报（NODE_LOG/log_text）、图形编排设计器（sh-mdm-ui） |
+| `micro-dag` | 业务编排 | `/micro-dag` | DAG 定义/发布、分布式对等调度、失败重试、人工干预治理、节点分类（SYSTEM/DEMO/BUSINESS）、系统节点 handler 化（开始/结束/分支/定时器，定时器支持延时与 cron）、开始节点时间驱动（cron 事件驱动精确调度 + 发布刷新广播 + 低频兜底校对）、发起后即时唤醒调度、handler 显式失败语义（NodeResult.fail）、过程日志上报（NODE_LOG/log_text）、图形编排设计器（sh-dag-ui） |
 
 ---
 

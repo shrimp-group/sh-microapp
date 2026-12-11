@@ -15,6 +15,7 @@ import com.wkclz.micro.dag.bean.req.InstancePageReq;
 import com.wkclz.micro.dag.bean.req.LaunchReq;
 import com.wkclz.micro.dag.bean.resp.InstanceDagViewResp;
 import com.wkclz.micro.dag.bean.resp.InstanceResp;
+import com.wkclz.micro.dag.cache.DagRedisPublisher;
 import com.wkclz.micro.dag.mapper.DagInstanceMapper;
 import com.wkclz.micro.dag.mapper.DagNodeInstanceMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,17 +23,22 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -45,6 +51,7 @@ class DagInstanceServiceTest {
     private DagNodeInstanceMapper nodeInstanceMapper;
     private DagProcessVersionService versionService;
     private DagExecutionLogService executionLogService;
+    private DagRedisPublisher publisher;
 
     @BeforeEach
     void setUp() {
@@ -52,10 +59,12 @@ class DagInstanceServiceTest {
         nodeInstanceMapper = mock(DagNodeInstanceMapper.class);
         versionService = mock(DagProcessVersionService.class);
         executionLogService = mock(DagExecutionLogService.class);
+        publisher = mock(DagRedisPublisher.class);
         service = new DagInstanceService();
         ReflectionTestUtils.setField(service, "versionService", versionService);
         ReflectionTestUtils.setField(service, "nodeInstanceMapper", nodeInstanceMapper);
         ReflectionTestUtils.setField(service, "executionLogService", executionLogService);
+        ReflectionTestUtils.setField(service, "publisher", publisher);
         ReflectionTestUtils.setField(service, "mapper", mapper);
 
         DagProcessVersion def = new DagProcessVersion();
@@ -129,6 +138,32 @@ class DagInstanceServiceTest {
     void launch_duplicateTraceCode_throws() {
         when(mapper.selectCountByEntity(any())).thenReturn(1L);
         assertThrows(ValidationException.class, () -> service.launch(launchReq()));
+    }
+
+    @Test
+    void launch_publishesWakeupAfterCommit() {
+        when(mapper.selectCountByEntity(any())).thenReturn(0L);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.launch(launchReq());
+            // 提交前不发布，afterCommit 回调后发布
+            verify(publisher, never()).wakeUp();
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCommit();
+            }
+            verify(publisher).wakeUp();
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void launch_wakeupPublishFailed_doesNotThrow() {
+        when(mapper.selectCountByEntity(any())).thenReturn(0L);
+        doThrow(new RuntimeException("redis down")).when(publisher).wakeUp();
+
+        assertDoesNotThrow(() -> service.launch(launchReq()));
+        verify(publisher).wakeUp();
     }
 
     @Test

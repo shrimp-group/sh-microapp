@@ -34,8 +34,8 @@ public class DataFetchHandler implements NodeHandler {
 }
 ```
 
-3. 执行建表脚本 `sql/dag_init.sql`，然后调用 `POST /micro-dag/process/create`（后端生成 dagCode）+ `/process/version/publish`
-   创建流程，`POST /micro-dag/process/version/update` 编辑 DRAFT 草稿，`POST /micro-dag/instance/launch` 发起实例。
+3. 执行建表脚本 `sql/dag_init.sql`，然后调用 `POST /micro-dag/process/create`（后端生成 dagCode，返回主表 id + 首发草稿版本 id，发布按版本 id 定位）+ `/process/version/publish`
+   创建流程，`POST /micro-dag/process/version/update` 编辑 DRAFT 草稿，`POST /micro-dag/instance/launch` 发起实例（提交后自动广播调度唤醒，首节点即时领取）。
 4. 可选：执行 `sql/dag_demo.sql` 灌入 14 条全场景演示流程（幂等，dag_code 前缀 dag_demo_，配合 `dag.demo-enabled=true` 使用）
 
 ## 配置项（dag.*）
@@ -50,7 +50,7 @@ public class DataFetchHandler implements NodeHandler {
 | dag.channel | auto | auto=事件唤醒+轮询兜底 / db=仅轮询 / pubsub=仅事件 |
 | dag.demo-enabled | false | demo handler 注册开关（见下） |
 | dag.trigger.enabled | true | START 节点时间驱动触发器开关 |
-| dag.trigger.interval-ms | 30000 | 时间驱动触发器轮询间隔 |
+| dag.trigger.fallback-interval-ms | 300000 | 事件丢失时的低频兜底校对间隔，<=0 禁用（纯事件驱动） |
 | dag.log.max-chars | 8000 | 单节点过程日志缓冲上限（字符数），超出丢弃并标记截断 |
 | dag.log.flush-interval-ms | 3000 | 过程日志定时落库间隔 |
 
@@ -74,10 +74,11 @@ START 节点 params 配置触发方式（缺省 MANUAL 手动 launch）：
 {"triggerType": "TIMER", "cron": "0 0 2 * * *", "triggerParams": {"bizKey": "value"}}
 ```
 
-- `DagTriggerScheduler` 轮询 PUBLISHED 定义（dag.trigger.interval-ms），cron（Spring 6 域）到点自动 launch 实例
-- 幂等：traceCode = `TIMER-{dagCode}-v{version}-{触发时间}`，同一触发点仅发起一个实例；Redis 锁防集群竞争
-- 语义：停机期间错过的历史槽位不补触发，仅补触发最近一个到期槽位；触发状态内存态，重启自动重建；无 TIMER 触发的定义按 dagVersion 负缓存，仅版本变更时重新加载
-- `dag.enabled=false` 或 `dag.trigger.enabled=false` 时触发器不运行，手动 launch 不受影响
+- `DagTriggerScheduler` 事件驱动精确调度：启动全量加载 PUBLISHED 定义（内存触发状态 dagCode → cron/nextFire/triggerParams），单线程 executor（daemon）按槽位 nextFire 调度 one-shot 任务到点自动 launch 实例（毫秒级误差）
+- 发布刷新：publish 成功广播 TRIGGER_REFRESH（DagRedisPublisher → DagTriggerRefreshListener），refresh(dagCode) 取消旧调度并重建该流程触发状态（空 dagCode 全量重建）；fallback 低频校对兜底事件丢失（版本差异逐个 refresh + 调度任务缺失/已结束且 nextFire 已到时重排）
+- 幂等：traceCode = `TIMER-{dagCode}-v{version}-{槽位时间}`，同一触发点仅发起一个实例；Redis 锁防集群竞争
+- 语义：触发后以原槽位时间推进 nextFire=cron.next(槽位时间)（launch 成功/幂等跳过/锁竞争跳过/失败均推进）；停机期间错过的历史槽位不补触发，从当前时间重新起算；触发状态内存态，重启自动重建
+- `dag.enabled=false` 或 `dag.trigger.enabled=false` 时触发器不运行（init 不注册调度，refresh 与兜底均跳过），手动 launch 不受影响
 - 校验：triggerType=TIMER 时 cron 必填且可解析（DagValidator）
 
 ## Demo Handler（可选）
@@ -106,6 +107,7 @@ GraalJS 依赖为 optional，classpath 缺失时 `demo-script-exec` 自动跳过
 - 重试：失败且 attempt ≤ maxRetry → RETRYING + next_retry_time，到期由调度提升
 - 分支：上游完成后对出边求值（`${ctx.*}` / `${out.<node>.*}` + 比较 + and/or），不满足级联 SKIPPED；级联跳过仅在全部入边确定性不满足（SUCCESS 上游条件求值 false、链式 SKIPPED）时触发；上游 FAILED/MANUAL_STOPPED/PENDING/RUNNING/RETRYING 属未定状态，下游保持 PENDING 等待不跳过
 - 定时器触发语义：system-timer 执行入口校验直接上游完成状态（SUCCESS/SKIPPED 视为完成，存在未完成置失败等人工干预，上游编码由 launch 快照进 inputParams 的 upstreams 键，实例参数不可覆盖）；延时为 时/分/秒 三参数相加（上限 24h 封顶），target 取延时与 cron 两者较晚者（cron 为 Spring 6 域，等待到下一个触发点）
+- 发起即调度：launch 事务提交后广播调度唤醒（afterCommit → publisher.wakeUp，发布失败降级 warn 由轮询兜底），首节点秒级领取，不必等轮询周期
 - 失败等待：节点 FAILED/MANUAL_STOPPED 后下游保持 PENDING 等待，实例在无在途节点（RUNNING/RETRYING）时置 FAILED；人工 rerun / rerun-from 恢复后下游继续推进
 - 跳过补救：skip 非运行态节点 → 下游闭包内凭级联原因（上游分支条件不满足）识别被连锁 SKIPPED 的节点重置 PENDING 重新调度（跳过视为上游满足，下游继续执行），FAILED 实例回 RUNNING；人工跳过的下游节点不受影响。注意 SKIPPED 上游 satisfiesDownstream=true，实例 RUNNING 时手动 skip PENDING 节点本就不级联
 - 特殊节点直达：仅 START/END/BRANCH 且 handler 为空（存量兼容）领取后直达成功；有 handler 一律走 worker

@@ -59,12 +59,14 @@ public class DagProcessService extends BaseService<DagProcess, DagProcessMapper>
         versionReq.setDagName(req.getDagName());
         versionReq.setNodes(req.getNodes());
         versionReq.setEdges(req.getEdges());
-        versionService.createDraft(versionReq);
-        log.info("micro-dag: 流程创建成功 id={} dagCode={}", process.getId(), process.getDagCode());
+        Long versionId = versionService.createDraft(versionReq);
+        log.info("micro-dag: 流程创建成功 id={} dagCode={} versionId={}", process.getId(), process.getDagCode(), versionId);
 
         ProcessCreateResp resp = new ProcessCreateResp();
         resp.setId(process.getId());
         resp.setDagCode(process.getDagCode());
+        // 首发草稿版本 id：发布接口按版本 id 定位，前端保存草稿后可直接发布
+        resp.setVersionId(versionId);
         return resp;
     }
 

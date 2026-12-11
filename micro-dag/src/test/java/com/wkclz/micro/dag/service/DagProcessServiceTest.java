@@ -49,6 +49,7 @@ class DagProcessServiceTest {
     @Test
     void createOk() {
         when(idGenerator.generateBase32IdWithPrefix("dag_")).thenReturn("dag_new1");
+        when(versionService.createDraft(any(com.wkclz.micro.dag.bean.req.ProcessVersionCreateReq.class))).thenReturn(200L);
         // insert 回填 id（BaseService.insert 依赖 mapper.insert，mock 场景需手动回填）
         when(processMapper.insert(any(DagProcess.class))).thenAnswer(inv -> {
             DagProcess p = inv.getArgument(0);
@@ -65,6 +66,8 @@ class DagProcessServiceTest {
 
         assertEquals(100L, resp.getId());
         assertEquals("dag_new1", resp.getDagCode());
+        // versionId 为首发草稿版本 id：发布按版本 id 定位（前端保存草稿后可直接发布）
+        assertEquals(200L, resp.getVersionId());
         ArgumentCaptor<DagProcess> cap = ArgumentCaptor.forClass(DagProcess.class);
         verify(processMapper).insert(cap.capture());
         assertEquals("流程A", cap.getValue().getDagName());

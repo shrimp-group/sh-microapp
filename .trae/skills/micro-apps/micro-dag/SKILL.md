@@ -111,7 +111,7 @@ public class DataFetchHandler implements NodeHandler {
 | dag.lease.fixed-ms | 120000 | 租约兜底时长 |
 | dag.channel | auto | auto=事件唤醒+轮询兜底 / db=仅轮询 / pubsub=仅事件 |
 | dag.demo-enabled | false | demo handler 注册开关 |
-| dag.trigger.enabled / interval-ms | true / 30000 | START 节点 cron 触发器开关/轮询间隔 |
+| dag.trigger.enabled / fallback-interval-ms | true / 300000 | START 节点 cron 触发器开关 / 事件丢失时的低频兜底校对间隔（<=0 禁用） |
 | dag.log.max-chars / flush-interval-ms | 8000 / 3000 | 过程日志缓冲上限/落库间隔 |
 
 ## 核心机制速记

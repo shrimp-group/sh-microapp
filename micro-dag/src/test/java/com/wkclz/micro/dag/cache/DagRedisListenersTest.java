@@ -2,6 +2,7 @@ package com.wkclz.micro.dag.cache;
 
 import com.wkclz.micro.dag.config.DagProperties;
 import com.wkclz.micro.dag.scheduler.DagScheduler;
+import com.wkclz.micro.dag.scheduler.DagTriggerScheduler;
 import com.wkclz.micro.dag.worker.DagWorkerExecutor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +30,7 @@ class DagRedisListenersTest {
 
     private DagWorkerExecutor worker;
     private DagScheduler scheduler;
+    private DagTriggerScheduler triggerScheduler;
     private RedisMessageListenerContainer container;
     private DagProperties properties;
 
@@ -36,6 +38,7 @@ class DagRedisListenersTest {
     void setUp() {
         worker = mock(DagWorkerExecutor.class);
         scheduler = mock(DagScheduler.class);
+        triggerScheduler = mock(DagTriggerScheduler.class);
         container = mock(RedisMessageListenerContainer.class);
         properties = new DagProperties();
     }
@@ -51,6 +54,14 @@ class DagRedisListenersTest {
     private DagWakeupListener wakeupListener() {
         DagWakeupListener listener = new DagWakeupListener();
         ReflectionTestUtils.setField(listener, "scheduler", scheduler);
+        ReflectionTestUtils.setField(listener, "redisMessageListenerContainer", container);
+        ReflectionTestUtils.setField(listener, "properties", properties);
+        return listener;
+    }
+
+    private DagTriggerRefreshListener triggerRefreshListener() {
+        DagTriggerRefreshListener listener = new DagTriggerRefreshListener();
+        ReflectionTestUtils.setField(listener, "triggerScheduler", triggerScheduler);
         ReflectionTestUtils.setField(listener, "redisMessageListenerContainer", container);
         ReflectionTestUtils.setField(listener, "properties", properties);
         return listener;
@@ -144,5 +155,42 @@ class DagRedisListenersTest {
         listener.onMessage(message(String.valueOf(System.currentTimeMillis())), null);
 
         verify(scheduler).wakeUp();
+    }
+
+    @Test
+    void triggerRefreshInit_dbChannel_notRegistered() {
+        properties.setChannel("db");
+
+        triggerRefreshListener().init();
+
+        verify(container, never()).addMessageListener(any(MessageListener.class), any(Topic.class));
+    }
+
+    @Test
+    void triggerRefreshInit_autoChannel_registeredOnTriggerRefreshTopic() {
+        triggerRefreshListener().init();
+
+        ArgumentCaptor<ChannelTopic> captor = ArgumentCaptor.forClass(ChannelTopic.class);
+        verify(container).addMessageListener(any(), captor.capture());
+        assertEquals(DagChannel.TRIGGER_REFRESH, captor.getValue().getTopic());
+    }
+
+    @Test
+    void triggerRefresh_onMessage_refreshesDagCode() {
+        DagTriggerRefreshListener listener = triggerRefreshListener();
+
+        listener.onMessage(message("dag_1"), null);
+
+        verify(triggerScheduler).refresh("dag_1");
+    }
+
+    @Test
+    void triggerRefresh_onMessage_blankPayload_refreshAll() {
+        DagTriggerRefreshListener listener = triggerRefreshListener();
+
+        listener.onMessage(message(""), null);
+
+        // 空 dagCode → 全量重建
+        verify(triggerScheduler).refresh("");
     }
 }

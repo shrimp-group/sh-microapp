@@ -22,6 +22,7 @@ import com.wkclz.micro.dag.bean.req.LaunchReq;
 import com.wkclz.micro.dag.bean.resp.InstanceDagViewResp;
 import com.wkclz.micro.dag.bean.resp.InstanceResp;
 import com.wkclz.micro.dag.bean.resp.NodeInstanceResp;
+import com.wkclz.micro.dag.cache.DagRedisPublisher;
 import com.wkclz.micro.dag.helper.DagVersionHelper;
 import com.wkclz.micro.dag.mapper.DagInstanceMapper;
 import com.wkclz.micro.dag.mapper.DagNodeInstanceMapper;
@@ -33,6 +34,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.ArrayList;
 import java.time.Duration;
@@ -59,6 +62,8 @@ public class DagInstanceService extends BaseService<DagInstance, DagInstanceMapp
     private DagNodeInstanceMapper nodeInstanceMapper;
     @Resource
     private DagExecutionLogService executionLogService;
+    @Resource
+    private DagRedisPublisher publisher;
 
     /**
      * 发起实例：锁定 PUBLISHED 定义 → 生成 instance_code → 创建实例 + 全部节点实例（重试/超时/参数快照）
@@ -152,7 +157,31 @@ public class DagInstanceService extends BaseService<DagInstance, DagInstanceMapp
         nodeInstanceMapper.insertBatch(nodes);
         log.info("micro-dag: 实例发起成功 id={} instanceCode={} dagCode={} nodes={}",
             instance.getId(), instance.getInstanceCode(), def.getDagCode(), nodes.size());
+        registerWakeupAfterCommit();
         return instance.getId();
+    }
+
+    /** launch 事务提交后广播调度唤醒（消除首节点领取的轮询延迟）；无激活事务同步时直接发布 */
+    private void registerWakeupAfterCommit() {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            publishWakeupQuietly();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                publishWakeupQuietly();
+            }
+        });
+    }
+
+    /** 发布调度唤醒：异常仅告警不影响 launch 返回，由调度轮询兜底 */
+    private void publishWakeupQuietly() {
+        try {
+            publisher.wakeUp();
+        } catch (Exception e) {
+            log.warn("micro-dag: 调度唤醒发布失败，由调度轮询兜底", e);
+        }
     }
 
     /** 实例分页（instanceCode/traceCode/status/dagCode 等值过滤） */

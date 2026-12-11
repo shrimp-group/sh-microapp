@@ -11,6 +11,9 @@ public final class DagChannel {
     /** 调度唤醒广播，payload = 时间戳 */
     public static final String WAKEUP = "sh:micro:dag:wakeup";
 
+    /** 触发器刷新广播（定义发布事件），payload = dagCode（空为全量重建） */
+    public static final String TRIGGER_REFRESH = "sh:micro:dag:trigger-refresh";
+
     private DagChannel() {
     }
 }

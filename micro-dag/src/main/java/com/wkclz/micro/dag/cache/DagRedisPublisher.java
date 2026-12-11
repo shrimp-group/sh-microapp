@@ -23,4 +23,9 @@ public class DagRedisPublisher {
     public void wakeUp() {
         stringRedisTemplate.convertAndSend(DagChannel.WAKEUP, String.valueOf(System.currentTimeMillis()));
     }
+
+    /** 广播触发器刷新到全部实例（dagCode 为空时全量重建） */
+    public void publishTriggerRefresh(String dagCode) {
+        stringRedisTemplate.convertAndSend(DagChannel.TRIGGER_REFRESH, dagCode == null ? "" : dagCode);
+    }
 }

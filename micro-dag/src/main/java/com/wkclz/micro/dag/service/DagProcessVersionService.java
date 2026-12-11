@@ -16,6 +16,7 @@ import com.wkclz.micro.dag.bean.req.ProcessVersionCreateReq;
 import com.wkclz.micro.dag.bean.req.ProcessVersionUpdateReq;
 import com.wkclz.micro.dag.bean.resp.ProcessVersionDetailResp;
 import com.wkclz.micro.dag.bean.resp.ProcessVersionResp;
+import com.wkclz.micro.dag.cache.DagRedisPublisher;
 import com.wkclz.micro.dag.core.DagValidator;
 import com.wkclz.micro.dag.helper.DagVersionHelper;
 import com.wkclz.micro.dag.mapper.DagEdgeMapper;
@@ -53,6 +54,8 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
     private DagEdgeMapper edgeMapper;
     @Resource
     private DagProcessMapper processMapper;
+    @Resource
+    private DagRedisPublisher publisher;
 
     /** 按版本查 dag_node/dag_edge 组装 DagDefModel（定义详情/引擎装配共用入口），版本不存在抛 ValidationException */
     public DagDefModel load(String dagCode, Integer dagVersion) {
@@ -194,8 +197,18 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
         entity.setStatus(ProcessStatus.PUBLISHED.name());
         updateById(entity);
         rebuildNodesAndEdges(entity, def);
+        broadcastTriggerRefresh(entity.getDagCode());
         log.info("micro-dag: 版本发布成功 dagCode={} version={}", entity.getDagCode(), entity.getDagVersion());
         return entity.getDagVersion();
+    }
+
+    /** 发布后广播触发器刷新（Redis 故障仅告警不回滚发布，由触发器兜底校对兜底） */
+    private void broadcastTriggerRefresh(String dagCode) {
+        try {
+            publisher.publishTriggerRefresh(dagCode);
+        } catch (Exception e) {
+            log.warn("micro-dag: 触发器刷新广播失败 dagCode={}", dagCode, e);
+        }
     }
 
     /** 版本详情：主表名称 + 版本元信息 + 节点/边行组装 */

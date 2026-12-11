@@ -37,4 +37,18 @@ class DagRedisPublisherTest {
         verify(stringRedisTemplate).convertAndSend(org.mockito.ArgumentMatchers.eq(DagChannel.WAKEUP), payload.capture());
         assertTrue(payload.getValue().matches("\\d+"));
     }
+
+    @Test
+    void publishTriggerRefresh_sendsDagCodeOnTriggerRefreshChannel() {
+        publisher.publishTriggerRefresh("dag_1");
+
+        verify(stringRedisTemplate).convertAndSend(DagChannel.TRIGGER_REFRESH, "dag_1");
+    }
+
+    @Test
+    void publishTriggerRefresh_nullDagCode_sendsEmptyPayload() {
+        publisher.publishTriggerRefresh(null);
+
+        verify(stringRedisTemplate).convertAndSend(DagChannel.TRIGGER_REFRESH, "");
+    }
 }

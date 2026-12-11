@@ -49,6 +49,7 @@ class DagProcessVersionServiceTest {
     private DagNodeMapper nodeMapper;
     private DagEdgeMapper edgeMapper;
     private NodeHandlerRegistry registry;
+    private com.wkclz.micro.dag.cache.DagRedisPublisher publisher;
 
     @BeforeEach
     void setUp() {
@@ -57,6 +58,7 @@ class DagProcessVersionServiceTest {
         nodeMapper = mock(DagNodeMapper.class);
         edgeMapper = mock(DagEdgeMapper.class);
         registry = mock(NodeHandlerRegistry.class);
+        publisher = mock(com.wkclz.micro.dag.cache.DagRedisPublisher.class);
         // 含系统 handler（system-start/system-end 永久注册，特殊节点带 handler 时需已注册）
         when(registry.codes()).thenReturn(Set.of("h1", "system-start", "system-end"));
         // 规则 9 按 handler.paramSchema 校验 params：占位 handler 无 schema，保证既有用例不被参数校验拦截
@@ -72,6 +74,7 @@ class DagProcessVersionServiceTest {
         ReflectionTestUtils.setField(service, "nodeMapper", nodeMapper);
         ReflectionTestUtils.setField(service, "edgeMapper", edgeMapper);
         ReflectionTestUtils.setField(service, "processMapper", processMapper);
+        ReflectionTestUtils.setField(service, "publisher", publisher);
         ReflectionTestUtils.setField(service, "mapper", mapper);
     }
 
@@ -165,12 +168,34 @@ class DagProcessVersionServiceTest {
 
         assertEquals(2, v);
         assertEquals("PUBLISHED", d.getStatus());
+        // 发布成功广播触发器刷新（事件驱动重建触发状态）
+        verify(publisher).publishTriggerRefresh(d.getDagCode());
         // 节点/边行随发布版本重挂，新版本可 load（否则发布后设计详情报"版本无节点"）
         ArgumentCaptor<DagNode> nodeCaptor = ArgumentCaptor.forClass(DagNode.class);
         verify(nodeMapper, times(3)).insert(nodeCaptor.capture());
         for (DagNode row : nodeCaptor.getAllValues()) {
             assertEquals(2, row.getDagVersion());
         }
+    }
+
+    @Test
+    void publish_broadcastFails_stillPublished() {
+        // 广播失败（如 Redis 不可达）不回滚发布，由触发器兜底校对兜底
+        org.mockito.Mockito.doThrow(new RuntimeException("redis down"))
+            .when(publisher).publishTriggerRefresh(org.mockito.ArgumentMatchers.anyString());
+        DagProcessVersion d = version();
+        when(mapper.selectById(1L)).thenReturn(d);
+        when(mapper.selectOneByEntity(any())).thenReturn(d);
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of(
+            nodeRow("start", NodeType.START.getCode(), null), nodeRow("a", null, "h1"),
+            nodeRow("end", NodeType.END.getCode(), null)));
+        when(edgeMapper.selectByEntity(any())).thenReturn(List.of(edgeRow("start", "a"), edgeRow("a", "end")));
+        when(mapper.selectByEntity(any())).thenReturn(List.of());
+
+        Integer v = service.publish(1L);
+
+        assertEquals(1, v);
+        assertEquals("PUBLISHED", d.getStatus());
     }
 
     @Test

@@ -49,8 +49,8 @@ public class DagProperties {
     public static class Trigger {
         /** 时间驱动触发器开关 */
         private boolean enabled = true;
-        /** 触发轮询间隔 ms */
-        private long intervalMs = 30000;
+        /** 事件丢失时的低频兜底校对间隔 ms，<=0 禁用 */
+        private long fallbackIntervalMs = 300000;
     }
 
     /** 过程日志上报配置 */
