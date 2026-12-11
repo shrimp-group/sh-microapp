@@ -42,7 +42,7 @@ src/main/java/com/wkclz/micro/flowable/
 │   ├── Route.java                       # 路由常量（42 个端点）
 │   ├── ProcessRest.java                 # 管理端-流程管理（8 端点，主表+版本表模型）
 │   ├── NodeConfigRest.java              # 管理端-节点配置（3 端点）
-│   ├── DefinitionPassthroughRest.java   # 管理端-透传查询（5 端点）
+│   ├── ProcessDefPassthroughRest.java   # 管理端-透传查询（5 端点，命名对齐 SDK ProcessDef*）
 │   ├── ApplyRest.java                   # 业务端-申请（3 端点）
 │   ├── FlowableTaskRest.java            # 业务端-任务审批（10 端点）
 │   ├── InstanceHistoryRest.java         # 业务端-实例历史（6 端点）
@@ -99,13 +99,15 @@ src/main/resources/
 | POST | `/micro-flowable/admin/category/update` | 4.分类-修改 |
 | POST | `/micro-flowable/admin/category/remove` | 5.分类-删除 |
 
-### 管理端 - 透传查询（DefinitionPassthroughRest）
+### 管理端 - 透传查询（ProcessDefPassthroughRest）
+
+> 命名对齐 SDK Resp 类 ProcessDef*（proc-def）；SDK 引擎术语（ProcessDefinitionClient/getDefinition/definitionKey/procDefId）不改。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | `/micro-flowable/admin/definition/page` | 1.流程定义-分页查询 |
-| GET | `/micro-flowable/admin/definition/info` | 2.流程定义-详情 |
-| GET | `/micro-flowable/admin/definition/list` | 3.流程定义-列表 |
+| GET | `/micro-flowable/admin/proc-def/page` | 1.流程定义-分页查询 |
+| GET | `/micro-flowable/admin/proc-def/info` | 2.流程定义-详情 |
+| GET | `/micro-flowable/admin/proc-def/list` | 3.流程定义-列表 |
 | GET | `/micro-flowable/admin/deploy/page` | 4.部署记录-分页查询 |
 | POST | `/micro-flowable/admin/deploy/remove` | 5.部署记录-删除 |
 

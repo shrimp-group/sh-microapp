@@ -29,10 +29,10 @@ public interface Route {
     String ADMIN_CATEGORY_UPDATE = "/admin/category/update";
     String ADMIN_CATEGORY_REMOVE = "/admin/category/remove";
 
-    // 管理端 - 透传（流程定义）
-    String ADMIN_DEFINITION_PAGE = "/admin/definition/page";
-    String ADMIN_DEFINITION_INFO = "/admin/definition/info";
-    String ADMIN_DEFINITION_LIST = "/admin/definition/list";
+    // 管理端 - 透传（流程定义，命名对齐 SDK ProcessDef*）
+    String ADMIN_PROC_DEF_PAGE = "/admin/proc-def/page";
+    String ADMIN_PROC_DEF_INFO = "/admin/proc-def/info";
+    String ADMIN_PROC_DEF_LIST = "/admin/proc-def/list";
 
     // 管理端 - 透传（部署记录）
     String ADMIN_DEPLOY_PAGE = "/admin/deploy/page";

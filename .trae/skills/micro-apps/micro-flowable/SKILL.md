@@ -55,7 +55,7 @@ sh-flowable-server（独立部署，内嵌 Flowable 8.0.0，不对外暴露 Ingr
 | `/admin/node/update` | POST | 节点配置修改 |
 | `/admin/category/page` `/list` | GET | 分类分页/下拉列表 |
 | `/admin/category/create` `/update` `/remove` | POST | 分类创建/修改/删除 |
-| `/admin/definition/page` `/info` `/list` | GET | 流程定义透传查询（实时查引擎） |
+| `/admin/proc-def/page` `/info` `/list` | GET | 流程定义透传查询（实时查引擎，命名对齐 SDK ProcessDef*） |
 | `/admin/deploy/page` | GET | 部署记录透传分页 |
 | `/admin/deploy/remove` | POST | 删除部署记录（固定 cascade=true） |
 

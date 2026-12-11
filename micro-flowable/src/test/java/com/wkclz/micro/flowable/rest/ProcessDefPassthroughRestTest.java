@@ -32,7 +32,7 @@ import static org.mockito.Mockito.verify;
  * 覆盖：流程定义分页/详情/列表、部署记录分页/删除（固定 cascade=false）
  */
 @ExtendWith(MockitoExtension.class)
-class DefinitionPassthroughRestTest {
+class ProcessDefPassthroughRestTest {
 
     @Mock
     private ProcessDeployClient deployClient;
@@ -40,7 +40,7 @@ class DefinitionPassthroughRestTest {
     private ProcessDefinitionClient definitionClient;
 
     @InjectMocks
-    private DefinitionPassthroughRest rest;
+    private ProcessDefPassthroughRest rest;
 
     @BeforeEach
     void setUp() {
@@ -49,27 +49,27 @@ class DefinitionPassthroughRestTest {
     }
 
     @Test
-    void definitionPageShouldPassThrough() {
+    void procDefPageShouldPassThrough() {
         R<PageData<ProcessDefPageResp>> expected = R.ok(PageData.of(List.of(), 0L));
         doReturn(expected).when(definitionClient).page(any(com.wkclz.flowable.client.bean.req.ProcessDefPageReq.class));
 
-        assertSame(expected, rest.definitionPage(new com.wkclz.flowable.client.bean.req.ProcessDefPageReq()));
+        assertSame(expected, rest.procDefPage(new com.wkclz.flowable.client.bean.req.ProcessDefPageReq()));
     }
 
     @Test
-    void definitionInfoShouldPassThrough() {
+    void procDefInfoShouldPassThrough() {
         R<ProcessDefResp> expected = R.ok(new ProcessDefResp());
         doReturn(expected).when(definitionClient).info("PD1");
 
-        assertSame(expected, rest.definitionInfo("PD1"));
+        assertSame(expected, rest.procDefInfo("PD1"));
     }
 
     @Test
-    void definitionListShouldPassThrough() {
+    void procDefListShouldPassThrough() {
         R<List<ProcessDefListResp>> expected = R.ok(List.of());
         doReturn(expected).when(definitionClient).list();
 
-        assertSame(expected, rest.definitionList());
+        assertSame(expected, rest.procDefList());
     }
 
     @Test
