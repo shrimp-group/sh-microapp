@@ -1,41 +1,42 @@
 package com.wkclz.micro.flowable.service;
 
+import com.wkclz.core.exception.ValidationException;
+import com.wkclz.flowable.client.bean.req.DeployNodeStrategy;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
 import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
 import com.wkclz.micro.flowable.bean.enums.NodeType;
 import com.wkclz.micro.flowable.mapper.FlowableNodeConfigMapper;
+import com.wkclz.micro.flowable.spi.FlowableOrgSpi;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 /**
  * 节点配置服务单元测试（纯 Mockito，BPMN 解析走真实 flowable-bpmn-converter）
  * 覆盖：XML 差量同步（新增/更新/删除/解析失败跳过）、版本复制、
- * 节点元素类型映射、处理人展示文本全分支、最新已发布版本批量查询与分组
+ * 节点元素类型映射、处理人展示文本全分支、最新已发布版本批量查询与分组、
+ * SPI 动态审批人解析（ROLE/DEPT/LEADER/MULTI_LEADER + 未实现时"暂不支持"）
  */
 @ExtendWith(MockitoExtension.class)
 class FlowableNodeConfigServiceTest {
 
     @Mock
     private FlowableNodeConfigMapper mapper;
+
+    @Mock
+    private ObjectProvider<FlowableOrgSpi> orgSpiProvider;
 
     private FlowableNodeConfigService service;
 
@@ -44,6 +45,7 @@ class FlowableNodeConfigServiceTest {
         // BaseService 泛型 mapper 字段 @InjectMocks 注入不了，手动反射注入
         service = new FlowableNodeConfigService();
         ReflectionTestUtils.setField(service, "mapper", mapper);
+        ReflectionTestUtils.setField(service, "flowableOrgSpiProvider", orgSpiProvider);
     }
 
     /** 覆盖全部节点元素类型（start/userTask/gateway/end/serviceTask/连线）与无 name 元素 */
@@ -505,6 +507,20 @@ class FlowableNodeConfigServiceTest {
     }
 
     @Test
+    void calcAssigneeTextShouldReturnLeaderTypeText() {
+        FlowableNodeConfig leader = node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
+        leader.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_LEADER);
+        assertEquals("直属上级", service.calcAssigneeText("task_1", null, "U1", List.of(leader)));
+        FlowableNodeConfig multiLeader = node(2L, "flow_1", 1, "task_2", "审批", NodeType.APPROVAL.name(), 1);
+        multiLeader.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_MULTI_LEADER);
+        multiLeader.setAssigneeValue("2");
+        assertEquals("2级主管", service.calcAssigneeText("task_2", null, "U1", List.of(leader, multiLeader)));
+        multiLeader.setAssigneeValue("");
+        assertEquals(FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER,
+                service.calcAssigneeText("task_2", null, "U1", List.of(multiLeader)));
+    }
+
+    @Test
     void buildNodeStrategiesShouldMapMultiInstanceAndResolvableSingle() {
         FlowableNodeConfig ratio = approvalNode("task_1");
         ratio.setApproveStrategy("COUNTERSIGN_RATIO");
@@ -518,10 +534,11 @@ class FlowableNodeConfigServiceTest {
         roleNoStrategy.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
         FlowableNodeConfig ccNode = node(5L, "flow_1", 1, "cc_1", "抄送", NodeType.CC.name(), 4);
 
-        List<com.wkclz.flowable.client.bean.req.DeployNodeStrategy> strategies =
+        List<DeployNodeStrategy> strategies =
                 service.buildNodeStrategies(List.of(ratio, singleUser, singleStarter, roleNoStrategy, ccNode));
 
-        // 多实例策略带比例；SINGLE 仅在审批人可解析（USER 非空/STARTER）时下发；ROLE 无策略跳过；非审批节点跳过
+        // 多实例策略带比例；SINGLE 仅在审批人可解析（USER 非空/STARTER）时下发；
+        // ROLE 动态类型未实现 SPI 时跳过（getIfAvailable 默认返回 null）；非审批节点跳过
         assertEquals(3, strategies.size());
         assertEquals("COUNTERSIGN_RATIO", strategies.get(0).getStrategy());
         assertEquals("task_1", strategies.get(0).getNodeKey());
@@ -530,6 +547,27 @@ class FlowableNodeConfigServiceTest {
         assertEquals("task_2", strategies.get(1).getNodeKey());
         assertEquals("SINGLE", strategies.get(2).getStrategy());
         assertEquals("task_3", strategies.get(2).getNodeKey());
+    }
+
+    @Test
+    void buildNodeStrategiesShouldSendSingleForDynamicTypeWhenSpiPresent() {
+        FlowableNodeConfig roleSingle = approvalNode("task_1");
+        roleSingle.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
+        roleSingle.setAssigneeValue("R1");
+        FlowableNodeConfig multiLeaderSingle = approvalNode("task_2");
+        multiLeaderSingle.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_MULTI_LEADER);
+        multiLeaderSingle.setAssigneeValue("2");
+        when(orgSpiProvider.getIfAvailable()).thenReturn(mock(FlowableOrgSpi.class));
+
+        List<com.wkclz.flowable.client.bean.req.DeployNodeStrategy> strategies =
+                service.buildNodeStrategies(List.of(roleSingle, multiLeaderSingle));
+
+        // 动态类型（ROLE/MULTI_LEADER）在业务系统已实现 SPI 时可下发 SINGLE 单审批人策略
+        assertEquals(2, strategies.size());
+        assertEquals("SINGLE", strategies.get(0).getStrategy());
+        assertEquals("task_1", strategies.get(0).getNodeKey());
+        assertEquals("SINGLE", strategies.get(1).getStrategy());
+        assertEquals("task_2", strategies.get(1).getNodeKey());
     }
 
     @Test
@@ -547,12 +585,14 @@ class FlowableNodeConfigServiceTest {
         FlowableNodeConfig starter = approvalNode("task_4");
         starter.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_STARTER);
         FlowableNodeConfig noConfig = approvalNode("task_5");
+        when(orgSpiProvider.getIfAvailable()).thenReturn(mock(FlowableOrgSpi.class));
         when(mapper.selectLatestPublishedByProcessCodes(anyCollection()))
                 .thenReturn(List.of(multi, multiRole, single, starter, noConfig));
 
         Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", "U001");
 
-        // 多实例注入列表（USER 拆分去空白，ROLE 空列表占位由引擎跳过）；SINGLE 注入单值（多人取首个）；STARTER 为发起人
+        // 多实例注入列表（USER 拆分去空白，ROLE 配置值为空时占位空列表由引擎跳过）；
+        // SINGLE 注入单值（多人取首个）；STARTER 为发起人
         assertEquals(4, variables.size());
         assertEquals(List.of("U1", "U2", "U3"), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_1"));
         assertEquals(List.of(), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_2"));
@@ -561,12 +601,120 @@ class FlowableNodeConfigServiceTest {
     }
 
     @Test
+    void calculateAssigneeVariablesShouldResolveDynamicTypesBySpi() {
+        FlowableNodeConfig roleMulti = approvalNode("task_1");
+        roleMulti.setApproveStrategy("OR_SIGN");
+        roleMulti.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
+        roleMulti.setAssigneeValue("R1");
+        FlowableNodeConfig deptSingle = approvalNode("task_2");
+        deptSingle.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_DEPT);
+        deptSingle.setAssigneeValue("D1");
+        FlowableNodeConfig leaderSingle = approvalNode("task_3");
+        leaderSingle.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_LEADER);
+        FlowableNodeConfig multiLeader = approvalNode("task_4");
+        multiLeader.setApproveStrategy("COUNTERSIGN_ALL");
+        multiLeader.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_MULTI_LEADER);
+        multiLeader.setAssigneeValue("2");
+        FlowableNodeConfig roleSingle = approvalNode("task_5");
+        roleSingle.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
+        roleSingle.setAssigneeValue("R2");
+
+        FlowableOrgSpi spi = mock(FlowableOrgSpi.class);
+        when(spi.getRoleUsers("R1")).thenReturn(List.of("U1", "U2"));
+        when(spi.getDeptUsers("D1")).thenReturn(null);
+        when(spi.getLeaderChain("U001", 1)).thenReturn(List.of("U9"));
+        when(spi.getLeaderChain("U001", 2)).thenReturn(List.of("U9", "U8"));
+        when(spi.getRoleUsers("R2")).thenReturn(List.of("U5", "U6"));
+        when(orgSpiProvider.getIfAvailable()).thenReturn(spi);
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection()))
+                .thenReturn(List.of(roleMulti, deptSingle, leaderSingle, multiLeader, roleSingle));
+
+        Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", "U001");
+
+        // ROLE/DEPT/LEADER/MULTI_LEADER 经 SPI 动态解析（SPI 返回 null 兜底空集合）；
+        // 单审批人动态节点多人取首个，解析为空跳过注入
+        assertEquals(4, variables.size());
+        assertEquals(List.of("U1", "U2"), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_1"));
+        assertEquals("U9", variables.get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_3"));
+        assertEquals(List.of("U9", "U8"), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_4"));
+        assertEquals("U5", variables.get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_5"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldThrowWhenSpiMissing() {
+        FlowableNodeConfig roleNode = approvalNode("task_1");
+        roleNode.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
+        roleNode.setAssigneeValue("R1");
+        when(orgSpiProvider.getIfAvailable()).thenReturn(null);
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(roleNode));
+
+        // 动态类型在业务系统未实现 FlowableOrgSpi 时中断发起并提示"暂不支持"
+        ValidationException ex = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001"));
+        assertTrue(ex.getMessage().contains("暂不支持按角色解析审批人"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldThrowSpiMissingForDeptLeaderMultiLeader() {
+        FlowableNodeConfig deptNode = approvalNode("task_1");
+        deptNode.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_DEPT);
+        deptNode.setAssigneeValue("D1");
+        FlowableNodeConfig leaderNode = approvalNode("task_2");
+        leaderNode.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_LEADER);
+        FlowableNodeConfig multiLeaderNode = approvalNode("task_3");
+        multiLeaderNode.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_MULTI_LEADER);
+        multiLeaderNode.setAssigneeValue("2");
+        when(orgSpiProvider.getIfAvailable()).thenReturn(null);
+        // 连续三次调用分别命中 DEPT/LEADER/MULTI_LEADER 节点
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection()))
+                .thenReturn(List.of(deptNode), List.of(leaderNode), List.of(multiLeaderNode));
+
+        ValidationException deptEx = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001"));
+        assertTrue(deptEx.getMessage().contains("暂不支持按部门解析审批人"));
+        ValidationException leaderEx = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001"));
+        assertTrue(leaderEx.getMessage().contains("暂不支持按直属上级解析审批人"));
+        ValidationException multiLeaderEx = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001"));
+        assertTrue(multiLeaderEx.getMessage().contains("暂不支持按连续多级主管解析审批人"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldThrowWhenMultiLeaderLevelInvalid() {
+        FlowableNodeConfig node = approvalNode("task_1");
+        node.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_MULTI_LEADER);
+        node.setAssigneeValue("abc");
+        when(orgSpiProvider.getIfAvailable()).thenReturn(mock(FlowableOrgSpi.class));
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(node));
+
+        ValidationException ex = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001"));
+        assertTrue(ex.getMessage().contains("级数配置非法"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldThrowWhenMultiLeaderLevelNull() {
+        FlowableNodeConfig node = approvalNode("task_1");
+        node.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_MULTI_LEADER);
+        when(orgSpiProvider.getIfAvailable()).thenReturn(mock(FlowableOrgSpi.class));
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(node));
+
+        ValidationException ex = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001"));
+        assertTrue(ex.getMessage().contains("级数配置非法"));
+    }
+
+    @Test
     void calculateAssigneeVariablesShouldSkipStarterWhenBlank() {
-        // STARTER 发起人为空且非审批节点（CC）均不产生变量
+        // STARTER/LEADER 发起人为空且非审批节点（CC）均不产生变量
         FlowableNodeConfig starter = approvalNode("task_1");
         starter.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_STARTER);
-        FlowableNodeConfig cc = node(2L, "flow_1", 1, "cc_1", "抄送", NodeType.CC.name(), 1);
-        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(starter, cc));
+        FlowableNodeConfig leader = approvalNode("task_2");
+        leader.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_LEADER);
+        FlowableNodeConfig cc = node(3L, "flow_1", 1, "cc_1", "抄送", NodeType.CC.name(), 2);
+        when(orgSpiProvider.getIfAvailable()).thenReturn(mock(FlowableOrgSpi.class));
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(starter, leader, cc));
 
         Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", null);
 
