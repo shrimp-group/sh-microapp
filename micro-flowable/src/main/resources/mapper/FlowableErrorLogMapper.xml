@@ -14,6 +14,8 @@
             <if test="errorType != null"> AND error_type = #{errorType} </if>
             <if test="handleStatus != null"> AND handle_status = #{handleStatus} </if>
             <if test="procInsId != null"> AND proc_ins_id = #{procInsId} </if>
+            <if test="timeFrom != null"> AND occur_time &gt;= #{timeFrom} </if>
+            <if test="timeTo != null"> AND occur_time &lt;= #{timeTo} </if>
             <if test="tenantCode != null"> AND tenant_code = #{tenantCode} </if>
         ORDER BY
             occur_time DESC

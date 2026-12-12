@@ -109,6 +109,16 @@ class FlowableNodeConfigServiceTest {
             </definitions>
             """;
 
+    /** 未枚举元素（中间捕获事件）兜底映射 OTHER */
+    private static final String XML_INTERMEDIATE_EVENT = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="ns">
+              <process id="flow_1" name="p" isExecutable="true">
+                <intermediateCatchEvent id="ic_1" name="等待" />
+              </process>
+            </definitions>
+            """;
+
     private FlowableNodeConfig node(Long id, String processCode, Integer processVersion,
                                     String nodeKey, String nodeName, String nodeType, Integer orderNum) {
         FlowableNodeConfig n = new FlowableNodeConfig();
@@ -198,6 +208,23 @@ class FlowableNodeConfigServiceTest {
         assertEquals("{\"f_big\":\"${amount > 1000}\",\"f_small\":\"${amount <= 1000}\"}", gateway.getConditionExpr());
         // 非网关节点无条件
         assertEquals(null, inserts.get(0).getConditionExpr());
+    }
+
+    @Test
+    void syncFromXmlShouldMapUnknownElementToOther() {
+        when(mapper.getNodeConfigList(any(FlowableNodeConfig.class))).thenReturn(List.of());
+
+        service.syncFromXml("flow_1", 1, XML_INTERMEDIATE_EVENT);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<FlowableNodeConfig>> captor = ArgumentCaptor.forClass(List.class);
+        verify(mapper).insertBatch(captor.capture());
+        List<FlowableNodeConfig> inserts = captor.getValue();
+        // 中间捕获事件等未枚举元素兜底映射 OTHER
+        assertEquals(1, inserts.size());
+        assertEquals(NodeType.OTHER.name(), inserts.get(0).getNodeType());
+        assertEquals("ic_1", inserts.get(0).getNodeKey());
+        assertEquals("等待", inserts.get(0).getNodeName());
     }
 
     @Test

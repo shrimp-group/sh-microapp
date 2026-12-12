@@ -3,10 +3,22 @@ package com.wkclz.micro.flowable.aspect;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wkclz.core.base.R;
 import com.wkclz.core.exception.ValidationException;
+import com.wkclz.flowable.client.bean.req.HistoryPageReq;
+import com.wkclz.flowable.client.bean.req.InstanceIdReq;
+import com.wkclz.flowable.client.bean.req.InstanceWithdrawReq;
+import com.wkclz.flowable.client.bean.req.ProcInsIdsReq;
+import com.wkclz.flowable.client.bean.req.ProcessTerminateReq;
+import com.wkclz.flowable.client.bean.req.TaskCompleteReq;
+import com.wkclz.flowable.client.bean.req.TaskDelegateReq;
+import com.wkclz.flowable.client.bean.req.TaskIdReq;
+import com.wkclz.flowable.client.bean.req.TaskRejectReq;
+import com.wkclz.flowable.client.bean.req.TaskTransferReq;
+import com.wkclz.micro.flowable.bean.entity.FlowableApply;
 import com.wkclz.micro.flowable.bean.entity.FlowableErrorLog;
 import com.wkclz.micro.flowable.bean.enums.ErrorType;
 import com.wkclz.micro.flowable.bean.enums.HandleStatus;
 import com.wkclz.micro.flowable.config.FlowableErrorLogProperties;
+import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableErrorLogService;
 import jakarta.annotation.Resource;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -41,6 +53,8 @@ public class FlowableClientAspect {
     private FlowableErrorLogService errorLogService;
     @Resource
     private FlowableErrorLogProperties errorLogProperties;
+    @Resource
+    private FlowableApplyService applyService;
 
     /**
      * 拦截 sh-flowable client 全部接口调用：入口打日志，失败/异常时落库 error_log 并抛业务异常
@@ -105,10 +119,11 @@ public class FlowableClientAspect {
     }
 
     /**
-     * 保存调用异常日志（语义迁移自 FlowableClientWrapper.saveErrorLog）
+     * 保存调用异常日志：enabled 总开关，includeStack 仅控堆栈；
+     * 按入参类型提取流程实例/任务关联字段，并反查申请单回填 applyId
      */
     private void saveErrorLog(ErrorType errorType, String clientMethod, Object requestData, String errorMessage, Exception e) {
-        if (errorLogProperties.getIncludeStack() != 1) {
+        if (errorLogProperties.getEnabled() != 1) {
             return;
         }
         try {
@@ -120,6 +135,7 @@ public class FlowableClientAspect {
             errorLog.setHandleStatus(HandleStatus.PENDING.name());
             if (requestData != null) {
                 errorLog.setRequestData(OBJECT_MAPPER.writeValueAsString(requestData));
+                fillRefs(errorLog, requestData);
             }
             if (e != null && errorLogProperties.getIncludeStack() == 1) {
                 StringWriter sw = new StringWriter();
@@ -130,5 +146,46 @@ public class FlowableClientAspect {
         } catch (Exception ex) {
             log.error("保存异常日志失败", ex);
         }
+    }
+
+    /** 从入参提取流程实例/任务关联字段，并按流程实例反查申请单回填 applyId */
+    private void fillRefs(FlowableErrorLog errorLog, Object requestData) {
+        String procInsId = extractProcInsId(requestData);
+        if (procInsId != null && !procInsId.isEmpty()) {
+            errorLog.setProcInsId(procInsId);
+            FlowableApply apply = applyService.selectByProcInsId(procInsId);
+            if (apply != null) {
+                errorLog.setApplyId(apply.getId());
+            }
+        }
+        String taskId = extractTaskId(requestData);
+        if (taskId != null && !taskId.isEmpty()) {
+            errorLog.setTaskId(taskId);
+        }
+    }
+
+    /** 按入参类型提取流程实例 ID，无法识别的入参返回 null */
+    private String extractProcInsId(Object req) {
+        return switch (req) {
+            case InstanceIdReq r -> r.getProcessInstanceId();
+            case InstanceWithdrawReq r -> r.getProcessInstanceId();
+            case ProcessTerminateReq r -> r.getProcessInstanceId();
+            case ProcInsIdsReq r -> (r.getProcessInstanceIds() == null || r.getProcessInstanceIds().isEmpty())
+                    ? null : r.getProcessInstanceIds().get(0);
+            case HistoryPageReq r -> r.getProcInsId();
+            default -> null;
+        };
+    }
+
+    /** 按入参类型提取任务 ID，无法识别的入参返回 null */
+    private String extractTaskId(Object req) {
+        return switch (req) {
+            case TaskIdReq r -> r.getTaskId();
+            case TaskCompleteReq r -> r.getTaskId();
+            case TaskRejectReq r -> r.getTaskId();
+            case TaskTransferReq r -> r.getTaskId();
+            case TaskDelegateReq r -> r.getTaskId();
+            default -> null;
+        };
     }
 }

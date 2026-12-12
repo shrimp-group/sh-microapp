@@ -39,6 +39,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -54,9 +55,9 @@ import static org.mockito.Mockito.when;
 
 /**
  * 流程管理 REST 单元测试（mock Service/Client，BPMN 归一化走真实服务逻辑）
- * 覆盖：分页/详情（版本解析与节点回填）、创建（主表+草稿版本行+节点同步）、
- * 保存（主表乐观锁/草稿更新/无草稿从已发布继承）、删除级联、部署（状态翻转+回写）、
- * 版本删除（本地置 DISABLED）、版本历史
+ * 覆盖：分页/详情（版本解析与节点回填/分类缺省）、创建（主表+草稿版本行+节点同步）、
+ * 保存（主表乐观锁/草稿更新/仅名称回写/乐观锁冲突/无草稿从已发布继承/无 XML 异常）、删除级联、
+ * 部署（状态翻转+回写/锁占用拒绝/回写冲突）、版本删除（本地置 DISABLED）、版本历史
  */
 @ExtendWith(MockitoExtension.class)
 class ProcessRestTest {
@@ -179,6 +180,22 @@ class ProcessRestTest {
     }
 
     @Test
+    void infoShouldReturnNullCategoryNameWhenCategoryMissing() {
+        FlowableProcess stored = process();
+        stored.setCategory(null);
+        when(processService.selectById(1L)).thenReturn(stored);
+        when(versionService.selectDraft("flow_1")).thenReturn(version(10L, 3, "DRAFT"));
+        when(nodeConfigService.selectByProcessCodeAndVersion("flow_1", 3)).thenReturn(List.of());
+
+        ProcessInfoReq req = new ProcessInfoReq();
+        req.setId(1L);
+        R<ProcessInfoResp> result = rest.info(req);
+
+        assertNull(result.getData().getCategoryName());
+        verify(categoryService, never()).selectByEntity(any(FlowableCategory.class));
+    }
+
+    @Test
     void createShouldNormalizeAndSyncNodes() {
         when(redisIdGenerator.generateIdWithPrefix(FlowableConstants.PROCESS_CODE_PREFIX)).thenReturn("flow_1");
         when(processService.normalizeProcess(any(), eq("flow_1"), eq("新流程"))).thenReturn(XML);
@@ -279,6 +296,57 @@ class ProcessRestTest {
     }
 
     @Test
+    void updateShouldThrowWhenDraftInheritHasNoXml() {
+        // 无草稿且无已发布版本，仅提交表单 key：无可用 XML，抛业务异常且不落草稿行
+        when(processService.selectById(1L)).thenReturn(process());
+        when(versionService.selectDraft("flow_1")).thenReturn(null);
+        when(versionService.nextDraftVersion("flow_1")).thenReturn(4);
+        when(versionService.selectLatestPublished("flow_1")).thenReturn(null);
+        ProcessUpdateReq req = new ProcessUpdateReq();
+        req.setId(1L);
+        req.setVersion(3);
+        req.setFormKey("fk_1");
+
+        assertThrows(ValidationException.class, () -> rest.update(req));
+        verify(versionService, never()).insert(any(FlowableProcessVersion.class));
+    }
+
+    @Test
+    void updateShouldRewriteDraftXmlWhenOnlyNameChanged() {
+        when(processService.selectById(1L)).thenReturn(process());
+        when(processService.updateByIdSelective(any(FlowableProcess.class))).thenReturn(1);
+        when(versionService.selectDraft("flow_1")).thenReturn(version(10L, 3, "DRAFT"));
+        when(processService.normalizeProcess(any(), eq("flow_1"), eq("新名"))).thenReturn(XML);
+        when(versionService.updateByIdSelective(any(FlowableProcessVersion.class))).thenReturn(1);
+        ProcessUpdateReq req = new ProcessUpdateReq();
+        req.setId(1L);
+        req.setVersion(3);
+        req.setDraftRowVersion(5);
+        req.setProcessName("新名");
+        req.setFormKey("fk_1");
+
+        assertEquals(1, rest.update(req).getData());
+
+        // 仅名称变更：改写草稿 XML process name 并更新表单 key，不动节点配置
+        verify(processService).normalizeProcess(any(), eq("flow_1"), eq("新名"));
+        verify(nodeConfigService, never()).syncFromXml(any(), anyInt(), any());
+    }
+
+    @Test
+    void updateShouldThrowWhenDraftOptimisticLockConflict() {
+        when(processService.selectById(1L)).thenReturn(process());
+        when(versionService.selectDraft("flow_1")).thenReturn(version(10L, 3, "DRAFT"));
+        when(versionService.updateByIdSelective(any(FlowableProcessVersion.class))).thenReturn(0);
+        ProcessUpdateReq req = new ProcessUpdateReq();
+        req.setId(1L);
+        req.setVersion(3);
+        req.setDraftRowVersion(5);
+        req.setXmlContent(XML);
+
+        assertThrows(ValidationException.class, () -> rest.update(req));
+    }
+
+    @Test
     void updateShouldSkipDraftOpsWhenNothingDraftChanged() {
         when(processService.selectById(1L)).thenReturn(process());
         ProcessUpdateReq req = new ProcessUpdateReq();
@@ -312,6 +380,18 @@ class ProcessRestTest {
         req.setId(1L);
 
         assertThrows(ValidationException.class, () -> rest.deploy(req));
+    }
+
+    @Test
+    void deployShouldThrowWhenLockOccupied() {
+        doReturn(null).when(redisLock).tryLock(anyString(), anyLong(), any());
+        when(processService.selectById(1L)).thenReturn(process());
+        when(versionService.selectDraft("flow_1")).thenReturn(version(10L, 3, "DRAFT"));
+        ProcessDeployReq req = new ProcessDeployReq();
+        req.setId(1L);
+
+        assertThrows(ValidationException.class, () -> rest.deploy(req));
+        verify(deployClient, never()).deploy(any(com.wkclz.flowable.client.bean.req.ProcessDeployReq.class));
     }
 
     @Test
@@ -350,6 +430,22 @@ class ProcessRestTest {
         when(processService.selectById(1L)).thenReturn(process());
         when(versionService.selectDraft("flow_1")).thenReturn(version(10L, 3, "DRAFT"));
         com.wkclz.flowable.client.bean.resp.ProcessDeployResp deployResp = new com.wkclz.flowable.client.bean.resp.ProcessDeployResp();
+        doReturn(R.ok(deployResp)).when(deployClient).deploy(any(com.wkclz.flowable.client.bean.req.ProcessDeployReq.class));
+        ProcessDeployReq req = new ProcessDeployReq();
+        req.setId(1L);
+
+        assertThrows(ValidationException.class, () -> rest.deploy(req));
+    }
+
+    @Test
+    void deployShouldThrowWhenWritebackConflict() {
+        doReturn("lock-request-id").when(redisLock).tryLock(anyString(), anyLong(), any());
+        when(processService.selectById(1L)).thenReturn(process());
+        when(versionService.selectDraft("flow_1")).thenReturn(version(10L, 3, "DRAFT"));
+        when(versionService.updateByIdSelective(any(FlowableProcessVersion.class))).thenReturn(0);
+        com.wkclz.flowable.client.bean.resp.ProcessDeployResp deployResp = new com.wkclz.flowable.client.bean.resp.ProcessDeployResp();
+        deployResp.setDeployId("9");
+        deployResp.setProcDefId("PD1");
         doReturn(R.ok(deployResp)).when(deployClient).deploy(any(com.wkclz.flowable.client.bean.req.ProcessDeployReq.class));
         ProcessDeployReq req = new ProcessDeployReq();
         req.setId(1L);

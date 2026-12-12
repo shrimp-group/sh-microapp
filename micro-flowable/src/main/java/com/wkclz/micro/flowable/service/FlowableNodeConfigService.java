@@ -1,6 +1,5 @@
 package com.wkclz.micro.flowable.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wkclz.core.base.BaseEntity;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
@@ -292,19 +291,13 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
     }
 
     /**
-     * 出边条件 Map → JSON 字符串，无有效条件返回 null；
-     * 序列化失败仅告警并将条件置 null，不阻塞解析（条件解析为增强信息，不应影响保存主链路）
+     * 出边条件 Map → JSON 字符串，无有效条件返回 null
      */
     private String buildConditionJson(Map<String, String> conditions) {
         if (conditions == null || conditions.isEmpty()) {
             return null;
         }
-        try {
-            return CONDITION_JSON_MAPPER.writeValueAsString(conditions);
-        } catch (JsonProcessingException e) {
-            log.error("网关出边条件序列化 JSON 失败: conditions={}", conditions, e);
-            return null;
-        }
+        return CONDITION_JSON_MAPPER.valueToTree(conditions).toString();
     }
 
     /**

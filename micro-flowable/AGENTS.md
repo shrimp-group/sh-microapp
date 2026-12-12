@@ -78,7 +78,7 @@ src/main/resources/
 | POST | `/micro-flowable/admin/process/update` | 4.流程-保存（主表字段走 version 乐观锁，草稿走 draftRowVersion 乐观锁；无草稿时从最新已发布版本继承） |
 | POST | `/micro-flowable/admin/process/remove` | 5.流程-删除（级联版本行+节点配置） |
 | POST | `/micro-flowable/admin/process/deploy` | 6.流程-部署（仅草稿；成功后状态翻转并回写部署信息） |
-| POST | `/micro-flowable/admin/process/remove-old-versions` | 7.流程-清理旧版本（引擎清理+本地对应版本行置 DISABLED） |
+| POST | `/micro-flowable/admin/process/version/remove` | 7.流程-版本删除（单版本引擎部署删除 + 本地对应版本行置 DISABLED） |
 | GET | `/micro-flowable/admin/process/version/list` | 8.流程-版本历史（按版本号降序） |
 
 ### 管理端 - 节点配置（NodeConfigRest）
@@ -198,14 +198,14 @@ sh:
 
 1. **透传端点**：运行态数据（定义/实例/任务/历史）全部实时透传 sh-flowable-server，不在本地缓存
 2. **审批意见**：所有审批动作（通过/驳回/转办/委派/认领/撤回）均记录到本地 `flowable_approval` 表
-3. **异常拦截**：`FlowableClientAspect` 切面统一拦截 5 个 client 接口调用（`execution(* com.wkclz.flowable.client.flowable.*Client.*(..))`），失败/异常时落库 `flowable_error_log` 并抛出业务异常；Rest 层直接注入 `FlowableClient` 裸调；ErrorType 由切面按约定推导（GET → QUERY_ERROR；POST 且方法名 start 前缀 → START_ERROR；deploy、remove 前缀 → DEPLOY_ERROR；其余 POST → APPROVE_ERROR），新增 client 方法零标注自动归类，破坏约定时调整 `resolveErrorType` 规则
+3. **异常拦截**：`FlowableClientAspect` 切面统一拦截 5 个 client 接口调用（`execution(* com.wkclz.flowable.client.flowable.*Client.*(..))`），失败/异常时落库 `flowable_error_log` 并抛出业务异常；Rest 层直接注入 `FlowableClient` 裸调；ErrorType 由切面按约定推导（GET → QUERY_ERROR；POST 且方法名 start 前缀 → START_ERROR；deploy、remove 前缀 → DEPLOY_ERROR；其余 POST → APPROVE_ERROR），新增 client 方法零标注自动归类，破坏约定时调整 `resolveErrorType` 规则；落库时按入参类型自动提取关联字段（InstanceIdReq/InstanceWithdrawReq/ProcessTerminateReq/ProcInsIdsReq/HistoryPageReq → procInsId，TaskIdReq/TaskCompleteReq/TaskRejectReq/TaskTransferReq/TaskDelegateReq → taskId），并按 procInsId 反查申请单回填 applyId，分页可按 proc_ins_id/发生时间区间过滤；`sh.flowable.error-log.enabled` 为落库总开关（0 完全不落库），`include-stack` 仅控堆栈记录
 4. **BPMN 解析**：保存（创建/修改）时先归一化 process id/name 为 processCode/processName（仅改名未重传 XML 时同步回写草稿 XML 的 process name），再解析 XML 自动生成节点配置；更新时仅 XML 变更才解析，并按 nodeKey 对 (processCode, processVersion) 差量同步（事务内 insertBatch + updateByIdSelective + deleteByIds，保留人工审批配置），解析失败不阻塞保存（归一化校验失败会阻塞保存）。元素映射（`FlowableNodeConfigService#resolveNodeType`）：StartEvent→START、UserTask→APPROVAL、SendTask→CC、Gateway→GATEWAY、EndEvent→END、其他活动（Service/Script/BusinessRule/Receive/Manual/Task/CallActivity）→SERVICE、子流程/中间事件等→OTHER；连线（sequenceFlow）不生成节点行，其条件并入 GATEWAY 行
 5. **网关条件**：`flowable_node_config.condition_expr` 存网关出边条件 JSON（`{"flow_id_1":"${amount>1000}"}`，按 XML 文档顺序，无条件出边不进 JSON）；仅 GATEWAY 行有值，随 XML 解析更新（非人工配置字段，人工不可编辑）；XML 移除条件后差量同步以空串清除（updateByIdSelective 不写 null）；前端约定 null/空串均视为无条件
 6. **乐观锁**：更新操作必须传 `version` 字段；流程保存为双乐观锁——主表字段（名称/分类）走主表 `version`，草稿内容（XML/formKey）走草稿版本行乐观锁 `draftRowVersion`；部署回写/版本停用校验更新行数，冲突即抛业务异常
-7. **process_version vs version**：`process_version` 是业务版本号（草稿 = 最大已占用版本号 + 1，初始 = 1；发布仅翻转状态 DRAFT→DEPLOYED，不做重挂；DISABLED 为旧版本清理后标记），`version` 是乐观锁字段，注意区分
+7. **process_version vs version**：`process_version` 是业务版本号（草稿 = 最大已占用版本号 + 1，初始 = 1；发布仅翻转状态 DRAFT→DEPLOYED，不做重挂；DISABLED 为版本删除后标记），`version` 是乐观锁字段，注意区分
 8. **部署并发防护**：部署接口按 processCode 加流程级 RedisLock 串行（快速失败），防并发重复部署在引擎产生多余版本；仅草稿行（status=DRAFT）可部署；部署回写前校验引擎返回 deployId/procDefId 缺失即抛异常，回写走乐观锁（冲突即抛），保证部署失败后本地状态一致
 9. **流程分类**：`flowable_process.category` 存分类编码（`flowable_category.category_code`）；流程分页经 SQL LEFT JOIN 直接返回 `categoryName`，详情按编码单查回填；部署时经 `FlowableProcessService.normalizeCategory` 将分类编码写入 BPMN `definitions targetNamespace`（引擎 `ProcessDefinition.category` 固定取自该属性，`DeploymentBuilder.category` 仅写部署表），并经 `ProcessDeployReq.category` 透传部署分类，保证定义查询/分类过滤与流程分类一致；仅改写部署副本不回写版本表，分类为空时保持原命名空间
-10. **旧版本清理**：POST /admin/process/remove-old-versions 按 processCode 保留引擎最大 version、删除旧版本部署，并将本地对应版本行（deployId 命中）置 DISABLED（本地 XML 快照保留不删行）；入参 cascade 可选：false（默认，保留已完结历史，旧版本存在运行实例时引擎拒绝）/ true（级联删除运行实例与全部历史）；透传 /admin/deploy/remove 固定 cascade=true 维持级联语义
+10. **版本删除**：POST /admin/process/version/remove 按单版本删除：仅 DEPLOYED 版本行可删（DRAFT/DISABLED 拒绝），按版本行 deployId 删除引擎部署，本地版本行置 DISABLED（XML 快照保留不删行，乐观锁冲突即抛）；入参 cascade 可选：false（默认，保留已完结历史，该版本存在运行实例时引擎拒绝）/ true（级联删除运行实例与全部历史）；透传 /admin/deploy/remove 语义
 11. **依赖注入**：统一使用 `@Resource`，禁止 `@Autowired`
 12. **共享方法**：`FlowableApplyService.selectByProcInsId`/`updateStatusByProcInsId`（按 procInsId 查询/更新申请单状态，乐观锁）、`FlowableApplyService.selectByProcInsIdWithProcess`/`selectByProcInsIdsWithProcess`（JOIN 流程表回填流程名称）、`FlowableNodeConfigService.selectByProcessCodeAndVersion`/`groupByProcessCode`（按 processCode+processVersion 查询/分组节点配置，运行态回填走最新已发布版本）、`FlowableProcessService.selectByProcessCode`、`FlowableProcessVersionService.selectDraft`/`selectLatestPublished`/`nextDraftVersion`（草稿/最新已发布/下一草稿版本号）供 Rest 层复用，避免在 Rest 层内联拼查询
 13. **常量**：业务编码前缀（`apply_`/`flow_`/`flow_cat_`）、部署锁键前缀、空审批人占位符（`-`）、审批人类型统一引用 `FlowableConstants`，禁止散落字面量
@@ -224,7 +224,7 @@ sh:
 |---|------|--------|------|----------|
 | 1.1 | 可视化流程设计器 | P0 | ✅ | 图形化设计器已落地（sh-flow-ui：bpmn-js Modeler 画布 + 属性面板 + XML 源码 tab + BPMN 模板，路由 /micro-flow/designer）；画布保存走设计接口并自动差量同步节点配置 |
 | 1.2 | BPMN 导入/导出 | P2 | ✅ | 设计上传 BPMN XML 创建/修改；解析节点自动生成节点配置 |
-| 1.3 | 流程版本管理 | P0 | ✅ | 主表+版本表模型（process_version 草稿顺延、deployId/procDefId 回写版本行）、版本历史端点、remove-old-versions（cascade 可选，本地置 DISABLED 保留快照） |
+| 1.3 | 流程版本管理 | P0 | ✅ | 主表+版本表模型（process_version 草稿顺延、deployId/procDefId 回写版本行）、版本历史端点、version/remove 按版本删除（cascade 可选，本地置 DISABLED 保留快照） |
 | 1.4 | 流程分类管理 | P1 | ✅ | flowable_category 全套 CRUD + 部署时写入定义 category |
 | 1.5 | 条件分支（排他网关） | P0 | 🟡 | GATEWAY 类型已识别；画布可配置排他网关出边条件（写入 BPMN conditionExpression，保存后解析入 condition_expr 回显）；结构化条件（字段/操作符/阈值/目标分支）配置待开发 |
 | 1.6 | 并行分支（并行网关） | P1 | ❌ | 未建模，无并行网关配置支持 |
