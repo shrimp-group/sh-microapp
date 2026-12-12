@@ -32,7 +32,7 @@ src/main/java/com/wkclz/micro/flowable/
 │   ├── constant/
 │   │   └── FlowableConstants.java       # 模块常量（业务编码前缀 apply_/flow_/flow_cat_、空审批人占位符、审批人类型）
 │   ├── entity/                          # 7 个实体（extends BaseEntity）
-│   ├── enums/                           # 6 个枚举（@Getter + desc 风格）
+│   ├── enums/                           # 7 个枚举（@Getter + desc 风格）
 │   ├── req/                             # 18 个请求 Bean
 │   └── resp/                            # 12 个响应 Bean
 ├── config/
@@ -210,6 +210,7 @@ sh:
 12. **共享方法**：`FlowableApplyService.selectByProcInsId`/`updateStatusByProcInsId`（按 procInsId 查询/更新申请单状态，乐观锁）、`FlowableApplyService.selectByProcInsIdWithProcess`/`selectByProcInsIdsWithProcess`（JOIN 流程表回填流程名称）、`FlowableNodeConfigService.selectByProcessCodeAndVersion`/`groupByProcessCode`（按 processCode+processVersion 查询/分组节点配置，运行态回填走最新已发布版本）、`FlowableProcessService.selectByProcessCode`、`FlowableProcessVersionService.selectDraft`/`selectLatestPublished`/`nextDraftVersion`（草稿/最新已发布/下一草稿版本号）供 Rest 层复用，避免在 Rest 层内联拼查询
 13. **常量**：业务编码前缀（`apply_`/`flow_`/`flow_cat_`）、部署锁键前缀、空审批人占位符（`-`）、审批人类型统一引用 `FlowableConstants`，禁止散落字面量
 14. **待办/已办过滤**：业务端 `task/todo/page` 与 `task/done/page` 均固定按当前登录用户过滤（Rest 层强制覆盖 assignee，忽略外部传参），防越权查看他人任务；管理端透传查询不受影响
+15. **节点审批策略**：`flowable_node_config.approve_strategy`（SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL，空=SINGLE）+ `approve_ratio`（0~1，仅 COUNTERSIGN_RATIO）；部署时 `buildNodeStrategies` 按草稿版本节点配置组装策略经 `ProcessDeployReq.nodeStrategies` 下发，sh-flowable-server `MultiInstanceRewriter` 改写部署副本 BPMN（多实例 + 完成条件表达式，仅改副本不回写版本表）；发起时 `calculateAssigneeVariables` 按最新已发布版本解析审批人并注入引擎变量——多实例节点 `assignees_<nodeKey>` 列表（USER 逗号拆分/STARTER 发起人；ROLE/DEPT 待动态解析，空列表由引擎跳过节点）、SINGLE 节点 `assignee_<nodeKey>` 单值（多人取首个），变量名与部署改写表达式配对；待办行回填投票状态（voteDone/voteTotal）与同节点剩余审批人（coAssignees），依次审批由顺序多实例按集合顺序逐个产生待办
 
 ## OA/HR 功能对照与规划
 
@@ -229,9 +230,9 @@ sh:
 | 1.4 | 流程分类管理 | P1 | ✅ | flowable_category 全套 CRUD + 部署时写入定义 category |
 | 1.5 | 条件分支（排他网关） | P0 | 🟡 | GATEWAY 类型已识别；画布可配置排他网关出边条件（写入 BPMN conditionExpression，保存后解析入 condition_expr 回显）；结构化条件（字段/操作符/阈值/目标分支）配置待开发 |
 | 1.6 | 并行分支（并行网关） | P1 | ❌ | 未建模，无并行网关配置支持 |
-| 1.7 | 会签 | P0 | ❌ | 节点配置无审批策略（多实例）字段，单审批人模型 |
-| 1.8 | 或签 | P0 | ❌ | 同上 |
-| 1.9 | 依次审批 | P1 | ❌ | 同上 |
+| 1.7 | 会签 | P0 | ✅ | node_config 增加 approveStrategy（COUNTERSIGN_ALL/COUNTERSIGN_RATIO）+ approveRatio；部署时 server 侧按策略改写部署副本 BPMN 多实例（完成条件表达式）；发起时注入 assignees_nodeKey 审批人集合变量 |
+| 1.8 | 或签 | P0 | ✅ | approveStrategy=OR_SIGN，完成条件 nrOfCompletedInstances >= 1，任一人通过即流转 |
+| 1.9 | 依次审批 | P1 | ✅ | approveStrategy=SEQUENTIAL，顺序多实例（isSequential=true），引擎按审批人集合顺序逐个产生待办 |
 | 1.10 | 节点表单字段权限 | P1 | 🟡 | flowable_node_config.form_fields JSON 字段已预留；无表单字段定义来源与前端渲染约定 |
 | 1.11 | 空审批人策略 | P1 | 🟡 | FlowableConstants 有空审批人占位符 `-`；解析为空时的跳过/挂起策略未成体系 |
 
@@ -239,10 +240,10 @@ sh:
 
 | # | 功能 | 重要度 | 状态 | 现状说明 |
 |---|------|--------|------|----------|
-| 2.1 | 指定用户 | P0 | ✅ | assigneeType=USER + assigneeValue |
+| 2.1 | 指定用户 | P0 | ✅ | assigneeType=USER + assigneeValue；发起时注入 assignee_nodeKey 单值变量并改写 flowable:assignee 表达式，运行时自动分配（多人配置取首个） |
 | 2.2 | 按角色 | P0 | 🟡 | assigneeType=ROLE 已定义；角色→具体用户解析链路（候选组/展开）未确认闭环 |
 | 2.3 | 按部门 | P0 | 🟡 | assigneeType=DEPT 已定义；部门负责人/成员解析未确认闭环 |
-| 2.4 | 发起人本人 | P1 | ✅ | assigneeType=STARTER |
+| 2.4 | 发起人本人 | P1 | ✅ | assigneeType=STARTER；发起时注入 assignee_nodeKey=发起人并改写 flowable:assignee 表达式 |
 | 2.5 | 直属上级 | P0 | ❌ | 无组织架构上级解析 |
 | 2.6 | 连续多级主管 | P1 | ❌ | 无逐级审批支持 |
 | 2.7 | 发起人自选 | P1 | ❌ | 申请发起 Req 无节点审批人指定参数 |
@@ -323,7 +324,7 @@ sh:
 
 | 域 | 功能点 | ✅ | 🟡 | ❌ | 完成率 |
 |----|--------|----|----|----|--------|
-| 1 流程建模 | 11 | 5 | 3 | 3 | 45% |
+| 1 流程建模 | 11 | 8 | 3 | 1 | 73% |
 | 2 审批人解析 | 8 | 2 | 3 | 3 | 25% |
 | 3 审批操作 | 13 | 7 | 2 | 4 | 54% |
 | 4 待办与通知 | 8 | 3 | 0 | 5 | 38% |
@@ -331,21 +332,20 @@ sh:
 | 6 查询与监控 | 6 | 3 | 2 | 1 | 50% |
 | 7 业务集成 | 6 | 1 | 2 | 3 | 17% |
 | 8 HR 专项 | 4 | 0 | 0 | 4 | 0% |
-| **合计** | **60** | **22** | **14** | **24** | **~37%（按 P0 权重约 45%）** |
+| **合计** | **60** | **25** | **14** | **21** | **~42%（按 P0 权重约 50%）** |
 
 **结论**：当前已覆盖"单审批人线性审批"主链路（设计→部署→发起→待办→通过/驳回/转办/委派→历史），达到最小闭环。距离支撑 OA/HR 常规审批，主要缺口集中在 5 个方向：
 
-1. **节点审批策略**（会签/或签/依次）—— 建模层缺失，P0
-2. **审批人动态解析**（上级/多级主管/自选 + ROLE/DEPT 闭环）—— 依赖组织架构集成，P0
-3. **抄送与通知**（抄送记录、待办提醒、催办）—— 业务体验必备，P0/P1
-4. **业务回调 SPI**（流程结束/节点流转回调业务系统）—— 决定能否被业务模块真正消费，P0
-5. **加签/取回/管理员干预** —— 审批韧性操作，P1
+1. **审批人动态解析**（上级/多级主管/自选 + ROLE/DEPT 闭环）—— 依赖组织架构集成，P0
+2. **抄送与通知**（抄送记录、待办提醒、催办）—— 业务体验必备，P0/P1
+3. **业务回调 SPI**（流程结束/节点流转回调业务系统）—— 决定能否被业务模块真正消费，P0
+4. **加签/取回/管理员干预** —— 审批韧性操作，P1
 
 ### 完善路线图（供后续 spec 立项）
 
 #### 批次 A：审批主链路补强（P0，先行）
 
-- [ ] A1: 节点审批策略（会签/或签/依次审批）—— node_config 增加 approveStrategy 字段（SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL）；server 侧部署时按策略改写 BPMN multiInstance；业务端待办/已办适配多人任务
+- [x] A1: 节点审批策略（会签/或签/依次审批）—— node_config 增加 approveStrategy 字段（SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL）；server 侧部署时按策略改写 BPMN multiInstance；业务端待办/已办适配多人任务
 - [ ] A2: 审批人动态解析 —— assigneeType 扩展 LEADER/MULTI_LEADER 对接 sh-iam 组织架构；ROLE/DEPT 解析闭环 + 空审批人策略（跳过/转管理员/挂起）；发起时自选审批人
 - [ ] A3: 抄送体系 —— 新增 flowable_cc_record 抄送记录表；"我的抄送"端点 + 已读标记
 - [ ] A4: 业务回调 SPI —— 定义 FlowableCallbackSpi（流程结束 APPROVED/REJECTED/TERMINATED/WITHDRAWN，可选节点流转回调）；复用 updateStatusByProcInsId 状态同步点调用；通知失败落 flowable_error_log 兜底

@@ -4,6 +4,7 @@ import com.wkclz.core.base.R;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
 import com.wkclz.micro.flowable.bean.entity.FlowableProcessVersion;
+import com.wkclz.micro.flowable.bean.enums.ApproveStrategy;
 import com.wkclz.micro.flowable.bean.req.NodeListReq;
 import com.wkclz.micro.flowable.bean.req.NodeUpdateReq;
 import com.wkclz.micro.flowable.bean.resp.NodeConfigResp;
@@ -73,6 +74,15 @@ public class NodeConfigRest {
         update.setVersion(req.getVersion());
         if (req.getAssigneeType() != null) { update.setAssigneeType(req.getAssigneeType()); }
         if (req.getAssigneeValue() != null) { update.setAssigneeValue(req.getAssigneeValue()); }
+        if (req.getApproveStrategy() != null) {
+            try {
+                ApproveStrategy.valueOf(req.getApproveStrategy());
+            } catch (IllegalArgumentException e) {
+                throw ValidationException.of("未知审批策略: " + req.getApproveStrategy());
+            }
+            update.setApproveStrategy(req.getApproveStrategy());
+        }
+        if (req.getApproveRatio() != null) { update.setApproveRatio(req.getApproveRatio()); }
         if (req.getFormFields() != null) { update.setFormFields(req.getFormFields()); }
         int rows = nodeConfigService.updateByIdSelective(update);
         if (rows == 0) {

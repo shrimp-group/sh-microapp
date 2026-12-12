@@ -85,11 +85,11 @@ public class ApplyRest {
         FlowableApply apply = createApply(req, ApplyStatus.RUNNING.name());
         String applyCode = apply.getApplyCode();
 
-        // 启动流程
+        // 启动流程（注入按节点配置解析的审批人变量，供多实例/单审批人表达式使用）
         ProcessStartReq startReq = new ProcessStartReq();
         startReq.setDefinitionKey(process.getProcessCode());
         startReq.setBusinessKey(applyCode);
-        startReq.setVariables(req.getVariables());
+        startReq.setVariables(mergeAssigneeVariables(req.getVariables(), process.getProcessCode(), userCode));
 
         R<ProcessInstanceResp> result = flowableClient.getInstance().start(startReq);
 
@@ -171,7 +171,7 @@ public class ApplyRest {
         ProcessStartReq startReq = new ProcessStartReq();
         startReq.setDefinitionKey(process.getProcessCode());
         startReq.setBusinessKey(apply.getApplyCode());
-        startReq.setVariables(null);
+        startReq.setVariables(mergeAssigneeVariables(null, process.getProcessCode(), userCode));
         R<ProcessInstanceResp> result = flowableClient.getInstance().start(startReq);
         FlowableApply update = new FlowableApply();
         update.setId(apply.getId());
@@ -189,8 +189,14 @@ public class ApplyRest {
         return R.ok(resp);
     }
 
-    /** 创建申请单，applyCode 由 redisIdGenerator 生成 */
-    private FlowableApply createApply(ApplyCreateReq req, String status) {
+    /** 合并业务变量与按节点配置解析的审批人变量（assignee_/assignees_ 前缀，冲突时审批人变量生效） */
+    private Map<String, Object> mergeAssigneeVariables(Map<String, Object> bizVariables, String processCode, String userCode) {
+        Map<String, Object> variables = bizVariables == null ? new java.util.LinkedHashMap<>() : new java.util.LinkedHashMap<>(bizVariables);
+        variables.putAll(nodeConfigService.calculateAssigneeVariables(processCode, userCode));
+        return variables;
+    }
+
+    /** 创建申请单，applyCode 由 redisIdGenerator 生成 */    private FlowableApply createApply(ApplyCreateReq req, String status) {
         FlowableApply apply = new FlowableApply();
         apply.setApplyCode(redisIdGenerator.generateIdWithPrefix(FlowableConstants.APPLY_CODE_PREFIX));
         apply.setDesignCode(req.getDesignCode());

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wkclz.core.base.BaseEntity;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
 import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
+import com.wkclz.micro.flowable.bean.enums.ApproveStrategy;
 import com.wkclz.micro.flowable.bean.enums.NodeType;
 import com.wkclz.micro.flowable.mapper.FlowableNodeConfigMapper;
 import com.wkclz.mybatis.service.BaseService;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Service;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -182,6 +184,8 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             copy.setConditionExpr(node.getConditionExpr());
             copy.setAssigneeType(node.getAssigneeType());
             copy.setAssigneeValue(node.getAssigneeValue());
+            copy.setApproveStrategy(node.getApproveStrategy());
+            copy.setApproveRatio(node.getApproveRatio());
             copy.setFormFields(node.getFormFields());
             copy.setOrderNum(node.getOrderNum());
             copy.setSort(0);
@@ -204,6 +208,94 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             return Collections.emptyList();
         }
         return mapper.selectLatestPublishedByProcessCodes(processCodes);
+    }
+
+    /**
+     * 部署时组装节点策略列表（传 sh-flowable-server 改写部署副本 BPMN 多实例配置）：
+     * 多实例策略节点带策略与比例；SINGLE/未配置节点仅在审批人可解析（USER 非空值/STARTER）时下发 SINGLE（改写单值 assignee 表达式）；
+     * 非 APPROVAL 节点跳过
+     */
+    public List<com.wkclz.flowable.client.bean.req.DeployNodeStrategy> buildNodeStrategies(List<FlowableNodeConfig> nodes) {
+        List<com.wkclz.flowable.client.bean.req.DeployNodeStrategy> strategies = new ArrayList<>();
+        for (FlowableNodeConfig node : nodes) {
+            if (!NodeType.APPROVAL.name().equals(node.getNodeType())) {
+                continue;
+            }
+            com.wkclz.flowable.client.bean.req.DeployNodeStrategy strategy = new com.wkclz.flowable.client.bean.req.DeployNodeStrategy();
+            strategy.setNodeKey(node.getNodeKey());
+            if (node.getApproveStrategy() != null && ApproveStrategy.valueOf(node.getApproveStrategy()).isMultiInstance()) {
+                strategy.setStrategy(node.getApproveStrategy());
+                strategy.setRatio(node.getApproveRatio());
+            } else if (isAssigneeResolvable(node)) {
+                strategy.setStrategy(com.wkclz.flowable.client.bean.req.DeployNodeStrategy.STRATEGY_SINGLE);
+            } else {
+                continue;
+            }
+            strategies.add(strategy);
+        }
+        log.info("组装部署节点策略: nodes={}, strategies={}", nodes.size(), strategies.size());
+        return strategies;
+    }
+
+    /**
+     * 发起时按最新已发布版本节点配置解析审批人并生成引擎变量：
+     * 多实例策略节点注入 assignees_<nodeKey> 列表（USER 按逗号拆分、STARTER 为发起人；ROLE/DEPT/SCRIPT 待审批人动态解析，
+     * 暂注入空列表由引擎跳过并告警）；SINGLE 节点在审批人可解析时注入 assignee_<nodeKey> 单值（多人配置取首个）。
+     * 变量名与部署改写表达式配对（FlowableConstants.ASSIGNEE(S)_VAR_PREFIX）
+     */
+    public Map<String, Object> calculateAssigneeVariables(String processCode, String startUserId) {
+        log.info("解析发起审批人变量: processCode={}, startUserId={}", processCode, startUserId);
+        List<FlowableNodeConfig> nodes = selectLatestPublishedByProcessCodes(List.of(processCode));
+        Map<String, Object> variables = new LinkedHashMap<>();
+        for (FlowableNodeConfig node : nodes) {
+            if (!NodeType.APPROVAL.name().equals(node.getNodeType())) {
+                continue;
+            }
+            boolean multiInstance = node.getApproveStrategy() != null
+                    && ApproveStrategy.valueOf(node.getApproveStrategy()).isMultiInstance();
+            List<String> assignees = resolveAssignees(node, startUserId);
+            if (multiInstance) {
+                if (assignees.isEmpty()) {
+                    log.warn("多实例节点审批人为空，运行时将跳过该节点: processCode={}, nodeKey={}, assigneeType={}",
+                            processCode, node.getNodeKey(), node.getAssigneeType());
+                }
+                variables.put(FlowableConstants.ASSIGNEES_VAR_PREFIX + node.getNodeKey(), assignees);
+            } else if (isAssigneeResolvable(node)) {
+                if (assignees.isEmpty()) {
+                    log.warn("单审批人节点审批人解析为空，跳过变量注入（STARTER 发起人为空）: processCode={}, nodeKey={}",
+                            processCode, node.getNodeKey());
+                    continue;
+                }
+                if (assignees.size() > 1) {
+                    log.warn("单审批人节点配置多人，仅取首个: processCode={}, nodeKey={}", processCode, node.getNodeKey());
+                }
+                variables.put(FlowableConstants.ASSIGNEE_VAR_PREFIX + node.getNodeKey(), assignees.getFirst());
+            }
+        }
+        log.info("解析发起审批人变量完成: processCode={}, variables={}", processCode, variables.size());
+        return variables;
+    }
+
+    /** 审批人是否可静态解析：USER 类型且配置值非空，或 STARTER 类型 */
+    private boolean isAssigneeResolvable(FlowableNodeConfig node) {
+        return (FlowableConstants.ASSIGNEE_TYPE_USER.equals(node.getAssigneeType())
+                && node.getAssigneeValue() != null && !node.getAssigneeValue().isEmpty())
+                || FlowableConstants.ASSIGNEE_TYPE_STARTER.equals(node.getAssigneeType());
+    }
+
+    /** 解析节点审批人集合：USER 按逗号拆分、STARTER 为发起人；其余类型返回空集合 */
+    private List<String> resolveAssignees(FlowableNodeConfig node, String startUserId) {
+        if (FlowableConstants.ASSIGNEE_TYPE_USER.equals(node.getAssigneeType()) && isAssigneeResolvable(node)) {
+            return Arrays.stream(node.getAssigneeValue().split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
+        }
+        if (FlowableConstants.ASSIGNEE_TYPE_STARTER.equals(node.getAssigneeType())
+                && startUserId != null && !startUserId.isEmpty()) {
+            return List.of(startUserId);
+        }
+        return List.of();
     }
 
     /** 按流程编码分组最新已发布版本节点配置（供任务/申请列表回填审批人时复用） */

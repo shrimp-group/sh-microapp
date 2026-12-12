@@ -28,5 +28,8 @@ class EnumsCoverageTest {
 
         assertEquals(3, HandleStatus.values().length);
         assertEquals(HandleStatus.PENDING, HandleStatus.valueOf("PENDING"));
+
+        assertEquals(5, ApproveStrategy.values().length);
+        assertEquals(ApproveStrategy.OR_SIGN, ApproveStrategy.valueOf("OR_SIGN"));
     }
 }

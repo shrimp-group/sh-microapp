@@ -104,6 +104,7 @@ sh:
 - BPMN 解析：保存时先归一化 process id/name 为 processCode/processName，再解析 XML 按 (processCode, processVersion) 自动生成节点配置；更新时仅 XML 变更才解析，按 nodeKey 差量同步（insertBatch + updateByIdSelective + deleteByIds，保留人工审批配置）；解析失败不阻塞保存，归一化校验失败会阻塞保存
 - 流程分类：process.category 存分类编码；部署时经 normalizeCategory 将编码写入 BPMN `definitions targetNamespace`（引擎 ProcessDefinition.category 取自该属性）并透传部署分类，仅改写部署副本不回写版本表
 - process_version vs version：process_version 是业务版本号（草稿顺延，发布翻转状态），version 是乐观锁字段，注意区分
+- 节点审批策略：node_config.approve_strategy（SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL，空=SINGLE）+ approve_ratio；部署时 buildNodeStrategies 经 ProcessDeployReq.nodeStrategies 下发，server 侧 MultiInstanceRewriter 改写部署副本 BPMN 多实例（仅改副本不回写版本表）；发起时 calculateAssigneeVariables 注入审批人变量（多实例 assignees_<nodeKey> 列表 / SINGLE assignee_<nodeKey> 单值，USER 逗号拆分、STARTER 发起人，ROLE/DEPT 空列表由引擎跳过）；待办行回填 voteDone/voteTotal 投票状态与 coAssignees 剩余审批人
 
 ## 重要约束
 
@@ -123,4 +124,4 @@ sh:
 | 草稿提交报"仅草稿可提交"/"无权操作他人申请单" | submit 仅限 DRAFT 状态且本人申请单 |
 
 ---
-更新时间：2026-12-10
+更新时间：2026-12-12

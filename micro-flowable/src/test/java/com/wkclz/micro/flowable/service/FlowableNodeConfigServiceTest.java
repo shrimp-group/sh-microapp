@@ -503,4 +503,77 @@ class FlowableNodeConfigServiceTest {
         assertEquals(FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER,
                 service.calcAssigneeText("task_1", null, "U1", List.of(n)));
     }
+
+    @Test
+    void buildNodeStrategiesShouldMapMultiInstanceAndResolvableSingle() {
+        FlowableNodeConfig ratio = approvalNode("task_1");
+        ratio.setApproveStrategy("COUNTERSIGN_RATIO");
+        ratio.setApproveRatio(new java.math.BigDecimal("0.5"));
+        FlowableNodeConfig singleUser = approvalNode("task_2");
+        singleUser.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
+        singleUser.setAssigneeValue("U5");
+        FlowableNodeConfig singleStarter = approvalNode("task_3");
+        singleStarter.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_STARTER);
+        FlowableNodeConfig roleNoStrategy = approvalNode("task_4");
+        roleNoStrategy.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
+        FlowableNodeConfig ccNode = node(5L, "flow_1", 1, "cc_1", "抄送", NodeType.CC.name(), 4);
+
+        List<com.wkclz.flowable.client.bean.req.DeployNodeStrategy> strategies =
+                service.buildNodeStrategies(List.of(ratio, singleUser, singleStarter, roleNoStrategy, ccNode));
+
+        // 多实例策略带比例；SINGLE 仅在审批人可解析（USER 非空/STARTER）时下发；ROLE 无策略跳过；非审批节点跳过
+        assertEquals(3, strategies.size());
+        assertEquals("COUNTERSIGN_RATIO", strategies.get(0).getStrategy());
+        assertEquals("task_1", strategies.get(0).getNodeKey());
+        assertEquals(new java.math.BigDecimal("0.5").compareTo(strategies.get(0).getRatio()), 0);
+        assertEquals("SINGLE", strategies.get(1).getStrategy());
+        assertEquals("task_2", strategies.get(1).getNodeKey());
+        assertEquals("SINGLE", strategies.get(2).getStrategy());
+        assertEquals("task_3", strategies.get(2).getNodeKey());
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldBuildPrefixedVariables() {
+        FlowableNodeConfig multi = approvalNode("task_1");
+        multi.setApproveStrategy("OR_SIGN");
+        multi.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
+        multi.setAssigneeValue("U1, U2 ,, U3");
+        FlowableNodeConfig multiRole = approvalNode("task_2");
+        multiRole.setApproveStrategy("COUNTERSIGN_ALL");
+        multiRole.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
+        FlowableNodeConfig single = approvalNode("task_3");
+        single.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
+        single.setAssigneeValue("U5,U6");
+        FlowableNodeConfig starter = approvalNode("task_4");
+        starter.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_STARTER);
+        FlowableNodeConfig noConfig = approvalNode("task_5");
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection()))
+                .thenReturn(List.of(multi, multiRole, single, starter, noConfig));
+
+        Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", "U001");
+
+        // 多实例注入列表（USER 拆分去空白，ROLE 空列表占位由引擎跳过）；SINGLE 注入单值（多人取首个）；STARTER 为发起人
+        assertEquals(4, variables.size());
+        assertEquals(List.of("U1", "U2", "U3"), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_1"));
+        assertEquals(List.of(), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_2"));
+        assertEquals("U5", variables.get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_3"));
+        assertEquals("U001", variables.get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_4"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldSkipStarterWhenBlank() {
+        // STARTER 发起人为空且非审批节点（CC）均不产生变量
+        FlowableNodeConfig starter = approvalNode("task_1");
+        starter.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_STARTER);
+        FlowableNodeConfig cc = node(2L, "flow_1", 1, "cc_1", "抄送", NodeType.CC.name(), 1);
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(starter, cc));
+
+        Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", null);
+
+        assertTrue(variables.isEmpty());
+    }
+
+    private FlowableNodeConfig approvalNode(String nodeKey) {
+        return node(1L, "flow_1", 1, nodeKey, "审批", NodeType.APPROVAL.name(), 0);
+    }
 }

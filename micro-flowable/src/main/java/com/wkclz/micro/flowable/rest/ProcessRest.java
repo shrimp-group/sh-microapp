@@ -266,6 +266,10 @@ public class ProcessRest {
         // 引擎 ProcessDefinition.category 取自该属性（DeploymentBuilder.category 仅写部署表），保证定义查询分类正确
         deployReq.setXmlContent(processService.normalizeCategory(draft.getXmlContent(), process.getCategory()));
         deployReq.setCategory(process.getCategory());
+        // 按草稿版本节点配置组装审批策略，server 部署时改写部署副本 BPMN 多实例配置
+        List<FlowableNodeConfig> nodes = nodeConfigService.selectByProcessCodeAndVersion(
+                process.getProcessCode(), draft.getProcessVersion());
+        deployReq.setNodeStrategies(nodeConfigService.buildNodeStrategies(nodes));
 
         R<com.wkclz.flowable.client.bean.resp.ProcessDeployResp> result = flowableClient.getDeploy().deploy(deployReq);
 

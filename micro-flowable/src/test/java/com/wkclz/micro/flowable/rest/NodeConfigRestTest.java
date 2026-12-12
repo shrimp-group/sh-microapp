@@ -149,12 +149,28 @@ class NodeConfigRestTest {
         req.setAssigneeType("USER");
         req.setAssigneeValue("U5");
         req.setFormFields("{}");
+        req.setApproveStrategy("COUNTERSIGN_RATIO");
+        req.setApproveRatio(new java.math.BigDecimal("0.5"));
 
         assertEquals(1, rest.update(req).getData());
         verify(nodeConfigService).updateByIdSelective(argThat(u ->
                 "USER".equals(u.getAssigneeType())
                         && "U5".equals(u.getAssigneeValue())
                         && "{}".equals(u.getFormFields())
+                        && "COUNTERSIGN_RATIO".equals(u.getApproveStrategy())
+                        && new java.math.BigDecimal("0.5").compareTo(u.getApproveRatio()) == 0
                         && Integer.valueOf(2).equals(u.getVersion())));
+    }
+
+    @Test
+    void updateShouldThrowWhenApproveStrategyUnknown() {
+        when(nodeConfigService.selectById(1L)).thenReturn(new FlowableNodeConfig());
+        NodeUpdateReq req = new NodeUpdateReq();
+        req.setId(1L);
+        req.setVersion(2);
+        req.setApproveStrategy("UNKNOWN");
+
+        assertThrows(ValidationException.class, () -> rest.update(req));
+        verify(nodeConfigService, never()).updateByIdSelective(any(FlowableNodeConfig.class));
     }
 }

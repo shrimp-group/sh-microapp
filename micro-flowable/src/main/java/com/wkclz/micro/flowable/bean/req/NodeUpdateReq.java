@@ -14,6 +14,10 @@ public class NodeUpdateReq {
     private String assigneeType;
     @Schema(description = "审批人配置值")
     private String assigneeValue;
+    @Schema(description = "审批策略：SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL，空=SINGLE")
+    private String approveStrategy;
+    @Schema(description = "会签通过比例（0~1，仅 COUNTERSIGN_RATIO 有效）")
+    private java.math.BigDecimal approveRatio;
     @Schema(description = "表单字段权限 JSON")
     private String formFields;
     @NotNull(message = "version 不能为空")

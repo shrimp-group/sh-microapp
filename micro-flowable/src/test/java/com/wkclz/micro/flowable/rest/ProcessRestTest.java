@@ -401,6 +401,7 @@ class ProcessRestTest {
         when(processService.selectById(1L)).thenReturn(stored);
         FlowableProcessVersion draft = version(10L, 3, "DRAFT");
         when(versionService.selectDraft("flow_1")).thenReturn(draft);
+        stubNodeStrategies();
         when(processService.normalizeCategory(any(), eq("CAT_1"))).thenReturn(XML);
         when(versionService.updateByIdSelective(any(FlowableProcessVersion.class))).thenReturn(1);
         com.wkclz.flowable.client.bean.resp.ProcessDeployResp deployResp = new com.wkclz.flowable.client.bean.resp.ProcessDeployResp();
@@ -425,10 +426,46 @@ class ProcessRestTest {
     }
 
     @Test
+    void deployShouldPassNodeStrategiesFromDraftNodes() {
+        doReturn("lock-request-id").when(redisLock).tryLock(anyString(), anyLong(), any());
+        when(processService.selectById(1L)).thenReturn(process());
+        when(versionService.selectDraft("flow_1")).thenReturn(version(10L, 3, "DRAFT"));
+        when(nodeConfigService.selectByProcessCodeAndVersion("flow_1", 3)).thenReturn(List.of(new FlowableNodeConfig()));
+        com.wkclz.flowable.client.bean.req.DeployNodeStrategy strategy = new com.wkclz.flowable.client.bean.req.DeployNodeStrategy();
+        strategy.setNodeKey("task_1");
+        strategy.setStrategy(com.wkclz.flowable.client.bean.req.DeployNodeStrategy.STRATEGY_COUNTERSIGN_ALL);
+        when(nodeConfigService.buildNodeStrategies(any())).thenReturn(List.of(strategy));
+        when(processService.normalizeCategory(any(), eq("CAT_1"))).thenReturn(XML);
+        when(versionService.updateByIdSelective(any(FlowableProcessVersion.class))).thenReturn(1);
+        com.wkclz.flowable.client.bean.resp.ProcessDeployResp deployResp = new com.wkclz.flowable.client.bean.resp.ProcessDeployResp();
+        deployResp.setDeployId("9");
+        deployResp.setProcDefId("PD1");
+        doReturn(R.ok(deployResp)).when(deployClient).deploy(any(com.wkclz.flowable.client.bean.req.ProcessDeployReq.class));
+        ProcessDeployReq req = new ProcessDeployReq();
+        req.setId(1L);
+
+        rest.deploy(req);
+
+        // 草稿版本节点策略随部署请求下发，由 server 改写部署副本 BPMN
+        org.mockito.ArgumentCaptor<com.wkclz.flowable.client.bean.req.ProcessDeployReq> captor =
+                org.mockito.ArgumentCaptor.forClass(com.wkclz.flowable.client.bean.req.ProcessDeployReq.class);
+        verify(deployClient).deploy(captor.capture());
+        assertEquals(1, captor.getValue().getNodeStrategies().size());
+        assertEquals("COUNTERSIGN_ALL", captor.getValue().getNodeStrategies().get(0).getStrategy());
+    }
+
+    /** 部署链路节点配置默认桩：空节点列表 + 空策略 */
+    private void stubNodeStrategies() {
+        when(nodeConfigService.selectByProcessCodeAndVersion("flow_1", 3)).thenReturn(List.of());
+        when(nodeConfigService.buildNodeStrategies(any())).thenReturn(List.of());
+    }
+
+    @Test
     void deployShouldThrowWhenEngineReturnInvalid() {
         doReturn("lock-request-id").when(redisLock).tryLock(anyString(), anyLong(), any());
         when(processService.selectById(1L)).thenReturn(process());
         when(versionService.selectDraft("flow_1")).thenReturn(version(10L, 3, "DRAFT"));
+        stubNodeStrategies();
         com.wkclz.flowable.client.bean.resp.ProcessDeployResp deployResp = new com.wkclz.flowable.client.bean.resp.ProcessDeployResp();
         doReturn(R.ok(deployResp)).when(deployClient).deploy(any(com.wkclz.flowable.client.bean.req.ProcessDeployReq.class));
         ProcessDeployReq req = new ProcessDeployReq();
@@ -442,6 +479,7 @@ class ProcessRestTest {
         doReturn("lock-request-id").when(redisLock).tryLock(anyString(), anyLong(), any());
         when(processService.selectById(1L)).thenReturn(process());
         when(versionService.selectDraft("flow_1")).thenReturn(version(10L, 3, "DRAFT"));
+        stubNodeStrategies();
         when(versionService.updateByIdSelective(any(FlowableProcessVersion.class))).thenReturn(0);
         com.wkclz.flowable.client.bean.resp.ProcessDeployResp deployResp = new com.wkclz.flowable.client.bean.resp.ProcessDeployResp();
         deployResp.setDeployId("9");

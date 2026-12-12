@@ -48,4 +48,12 @@ public final class FlowableConstants {
 
     /** 审批人类型：流程发起人 */
     public static final String ASSIGNEE_TYPE_STARTER = "STARTER";
+
+    // ========== 发起审批人变量（与 sh-flowable-server 部署改写表达式配对） ==========
+
+    /** 单审批人变量名前缀（assignee_ + nodeKey） */
+    public static final String ASSIGNEE_VAR_PREFIX = "assignee_";
+
+    /** 多实例审批人集合变量名前缀（assignees_ + nodeKey） */
+    public static final String ASSIGNEES_VAR_PREFIX = "assignees_";
 }

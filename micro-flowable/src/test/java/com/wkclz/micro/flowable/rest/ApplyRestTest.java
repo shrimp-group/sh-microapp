@@ -155,6 +155,7 @@ class ApplyRestTest {
     void createShouldStartProcessAndFillInstance() {
         openIdentity();
         when(processService.selectByProcessCode("flow_1")).thenReturn(process);
+        stubAssigneeVariables();
         when(redisIdGenerator.generateIdWithPrefix(FlowableConstants.APPLY_CODE_PREFIX)).thenReturn("apply_1");
         when(applyService.insert(any(FlowableApply.class))).thenAnswer(inv -> {
             FlowableApply arg = inv.getArgument(0);
@@ -178,6 +179,7 @@ class ApplyRestTest {
     void createShouldContinueWhenApprovalRecordFailed() {
         openIdentity();
         when(processService.selectByProcessCode("flow_1")).thenReturn(process);
+        stubAssigneeVariables();
         when(redisIdGenerator.generateIdWithPrefix(FlowableConstants.APPLY_CODE_PREFIX)).thenReturn("apply_1");
         when(applyService.insert(any(FlowableApply.class))).thenAnswer(inv -> {
             FlowableApply arg = inv.getArgument(0);
@@ -368,6 +370,7 @@ class ApplyRestTest {
         openIdentity();
         when(applyService.selectById(1L)).thenReturn(apply(1L, ApplyStatus.DRAFT.name(), null));
         when(processService.selectByProcessCode("flow_1")).thenReturn(process);
+        stubAssigneeVariables();
         when(instanceClient.start(any(com.wkclz.flowable.client.bean.req.ProcessStartReq.class))).thenReturn(startResult());
 
         R<ApplyCreateResp> result = rest.submit(idReq(1L));
@@ -375,5 +378,41 @@ class ApplyRestTest {
         assertEquals("PI1", result.getData().getProcInsId());
         verify(applyService).updateByIdSelective(any(FlowableApply.class));
         verify(approvalService).insert(any(com.wkclz.micro.flowable.bean.entity.FlowableApproval.class));
+    }
+
+    @Test
+    void createShouldMergeAssigneeVariablesIntoStartVariables() {
+        openIdentity();
+        when(processService.selectByProcessCode("flow_1")).thenReturn(process);
+        // 业务变量与审批人变量合并注入引擎（审批人变量覆盖同名键）
+        java.util.Map<String, Object> assigneeVars = new java.util.LinkedHashMap<>();
+        assigneeVars.put(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_1", List.of("U001", "U002"));
+        assigneeVars.put(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_2", "U001");
+        when(nodeConfigService.calculateAssigneeVariables("flow_1", "U001")).thenReturn(assigneeVars);
+        when(redisIdGenerator.generateIdWithPrefix(FlowableConstants.APPLY_CODE_PREFIX)).thenReturn("apply_1");
+        when(applyService.insert(any(FlowableApply.class))).thenAnswer(inv -> {
+            FlowableApply arg = inv.getArgument(0);
+            arg.setId(1L);
+            return 1;
+        });
+        when(applyService.selectById(1L)).thenReturn(apply(1L, ApplyStatus.RUNNING.name(), null));
+        when(instanceClient.start(any(com.wkclz.flowable.client.bean.req.ProcessStartReq.class))).thenReturn(startResult());
+        ApplyCreateReq req = createReq();
+        req.setVariables(java.util.Map.of("amount", 100));
+
+        rest.create(req);
+
+        org.mockito.ArgumentCaptor<com.wkclz.flowable.client.bean.req.ProcessStartReq> captor =
+                org.mockito.ArgumentCaptor.forClass(com.wkclz.flowable.client.bean.req.ProcessStartReq.class);
+        verify(instanceClient).start(captor.capture());
+        com.wkclz.flowable.client.bean.req.ProcessStartReq startReq = captor.getValue();
+        assertEquals(100, startReq.getVariables().get("amount"));
+        assertEquals(List.of("U001", "U002"), startReq.getVariables().get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_1"));
+        assertEquals("U001", startReq.getVariables().get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_2"));
+    }
+
+    /** 发起链路审批人变量默认桩：空变量 */
+    private void stubAssigneeVariables() {
+        when(nodeConfigService.calculateAssigneeVariables(any(), any())).thenReturn(java.util.Map.of());
     }
 }
