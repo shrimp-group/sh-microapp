@@ -28,11 +28,14 @@ public class FlowableNodeConfig extends BaseEntity {
     @Schema(description = "网关出边条件 JSON（GATEWAY 行承载，如 {\"flow_id_1\":\"${amount>1000}\"}）；仅 GATEWAY 有值，随 XML 解析更新，人工不可编辑")
     private String conditionExpr;
 
-    @Schema(description = "审批人类型：USER/ROLE/DEPT/STARTER/SCRIPT")
+    @Schema(description = "审批人类型：USER/ROLE/DEPT/STARTER/LEADER/MULTI_LEADER/SCRIPT")
     private String assigneeType;
 
-    @Schema(description = "审批人配置值")
+    @Schema(description = "审批人配置值（MULTI_LEADER 存级数正整数；SCRIPT 存脚本标识/内容）")
     private String assigneeValue;
+
+    @Schema(description = "空审批人策略：SKIP=跳过（默认）/TO_ADMIN=转管理员/SUSPEND=挂起")
+    private String emptyAssigneeStrategy;
 
     @Schema(description = "审批策略：SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL，空=SINGLE")
     private String approveStrategy;

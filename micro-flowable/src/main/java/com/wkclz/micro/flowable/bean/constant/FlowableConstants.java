@@ -55,6 +55,20 @@ public final class FlowableConstants {
     /** 审批人类型：连续多级主管（assigneeValue 存级数，经 FlowableOrgSpi 动态解析） */
     public static final String ASSIGNEE_TYPE_MULTI_LEADER = "MULTI_LEADER";
 
+    /** 审批人类型：脚本（assigneeValue 存脚本标识/内容，经 FlowableOrgSpi.resolveScriptUsers 解析） */
+    public static final String ASSIGNEE_TYPE_SCRIPT = "SCRIPT";
+
+    // ========== 空审批人策略 ==========
+
+    /** 空审批人策略：跳过（默认，注入空列表由引擎跳过节点） */
+    public static final String EMPTY_ASSIGNEE_STRATEGY_SKIP = "SKIP";
+
+    /** 空审批人策略：转管理员（经 FlowableOrgSpi.getAdminUsers 解析管理员） */
+    public static final String EMPTY_ASSIGNEE_STRATEGY_TO_ADMIN = "TO_ADMIN";
+
+    /** 空审批人策略：挂起（审批人为空时中断发起并提示人工处理） */
+    public static final String EMPTY_ASSIGNEE_STRATEGY_SUSPEND = "SUSPEND";
+
     // ========== 发起审批人变量（与 sh-flowable-server 部署改写表达式配对） ==========
 
     /** 单审批人变量名前缀（assignee_ + nodeKey） */

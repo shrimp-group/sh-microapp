@@ -14,6 +14,8 @@ public class NodeUpdateReq {
     private String assigneeType;
     @Schema(description = "审批人配置值")
     private String assigneeValue;
+    @Schema(description = "空审批人策略：SKIP=跳过（默认）/TO_ADMIN=转管理员/SUSPEND=挂起")
+    private String emptyAssigneeStrategy;
     @Schema(description = "审批策略：SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL，空=SINGLE")
     private String approveStrategy;
     @Schema(description = "会签通过比例（0~1，仅 COUNTERSIGN_RATIO 有效）")

@@ -105,7 +105,8 @@ sh:
 - 流程分类：process.category 存分类编码；部署时经 normalizeCategory 将编码写入 BPMN `definitions targetNamespace`（引擎 ProcessDefinition.category 取自该属性）并透传部署分类，仅改写部署副本不回写版本表
 - process_version vs version：process_version 是业务版本号（草稿顺延，发布翻转状态），version 是乐观锁字段，注意区分
 - 节点审批策略：node_config.approve_strategy（SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL，空=SINGLE）+ approve_ratio；部署时 buildNodeStrategies 经 ProcessDeployReq.nodeStrategies 下发，server 侧 MultiInstanceRewriter 改写部署副本 BPMN 多实例（仅改副本不回写版本表）；发起时 calculateAssigneeVariables 注入审批人变量（多实例 assignees_<nodeKey> 列表 / SINGLE assignee_<nodeKey> 单值，多人取首个）；待办行回填 voteDone/voteTotal 投票状态与 coAssignees 剩余审批人
-- 组织架构 SPI：业务系统实现 `com.wkclz.micro.flowable.spi.FlowableOrgSpi`（getRoleUsers/getDeptUsers/getLeaderChain）并注册 Spring Bean；发起时动态解析 ROLE（角色成员）/DEPT（部门成员）/LEADER（直属上级，levels=1）/MULTI_LEADER（连续 n 级主管，assigneeValue 存级数正整数，非法抛异常）；SPI 未实现时动态类型发起中断并提示"暂不支持按xx解析审批人"；SPI 已实现时动态类型 SINGLE 节点下发单审批人策略
+- 组织架构 SPI：业务系统实现 `com.wkclz.micro.flowable.spi.FlowableOrgSpi`（getRoleUsers/getDeptUsers/getLeaderChain/getAdminUsers/resolveScriptUsers）并注册 Spring Bean；发起时动态解析 ROLE（角色成员）/DEPT（部门成员）/LEADER（直属上级，levels=1）/MULTI_LEADER（连续 n 级主管，assigneeValue 存级数正整数，非法抛异常）/SCRIPT（脚本解析，assigneeValue 为脚本标识/内容，语法与安全由业务系统定义保证）；SPI 未实现时动态类型发起中断并提示"暂不支持按xx解析审批人"；SPI 已实现时动态类型 SINGLE 节点下发单审批人策略
+- 空审批人策略：node_config.empty_assignee_strategy（SKIP 跳过（默认）/TO_ADMIN 转管理员/SUSPEND 挂起），发起解析审批人为空时统一应用（静态类型同样生效）；TO_ADMIN 经 SPI getAdminUsers 转管理员（管理员为空回退跳过），SUSPEND 中断发起并提示人工处理；管理端 /admin/node/update 可维护
 
 ## 重要约束
 
@@ -122,8 +123,10 @@ sh:
 | server-url 回退 localhost | 未配置 sh.flowable.server-url，启动日志有 WARN，配置集群内 Service DNS |
 | 定义查询分类过滤不一致 | 分类经 targetNamespace 归一化，仅改分类后需重新部署才生效 |
 | 节点配置丢失人工设置 | XML 变更才重新解析并按 nodeKey 差量同步，未变更不会覆盖人工配置 |
-| 发起报"暂不支持按角色/部门/直属上级/连续多级主管解析审批人" | 节点配置了动态审批人类型但业务系统未实现 FlowableOrgSpi，实现 SPI 并注册为 Spring Bean 即可 |
-| 动态审批人未生效（审批人为空跳过） | SPI 返回空集合或角色/部门编码配置为空，检查 FlowableOrgSpi 实现与 assigneeValue |
+| 发起报"暂不支持按角色/部门/直属上级/连续多级主管/脚本解析审批人" | 节点配置了动态审批人类型但业务系统未实现 FlowableOrgSpi，实现 SPI 并注册为 Spring Bean 即可 |
+| 发起报"暂不支持转管理员策略" | 节点空审批人策略为 TO_ADMIN 但业务系统未实现 FlowableOrgSpi（getAdminUsers） |
+| 发起报"审批人为空，已按挂起策略中断" | 节点配置了 SUSPEND 策略且审批人解析为空，配置审批人或改策略 |
+| 动态审批人未生效（审批人为空跳过） | SPI 返回空集合或角色/部门/脚本编码配置为空，检查 FlowableOrgSpi 实现与 assigneeValue |
 | 草稿提交报"仅草稿可提交"/"无权操作他人申请单" | submit 仅限 DRAFT 状态且本人申请单 |
 
 ---

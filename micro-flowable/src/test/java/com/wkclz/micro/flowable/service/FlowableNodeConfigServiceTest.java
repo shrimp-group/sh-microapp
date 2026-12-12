@@ -3,6 +3,7 @@ package com.wkclz.micro.flowable.service;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.flowable.client.bean.req.DeployNodeStrategy;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
+import com.wkclz.micro.flowable.bean.dto.ScriptAssigneeContext;
 import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
 import com.wkclz.micro.flowable.bean.enums.NodeType;
 import com.wkclz.micro.flowable.mapper.FlowableNodeConfigMapper;
@@ -511,10 +512,13 @@ class FlowableNodeConfigServiceTest {
         FlowableNodeConfig leader = node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
         leader.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_LEADER);
         assertEquals("直属上级", service.calcAssigneeText("task_1", null, "U1", List.of(leader)));
+        FlowableNodeConfig script = node(3L, "flow_1", 1, "task_3", "审批", NodeType.APPROVAL.name(), 2);
+        script.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_SCRIPT);
+        assertEquals("脚本", service.calcAssigneeText("task_3", null, "U1", List.of(leader, script)));
         FlowableNodeConfig multiLeader = node(2L, "flow_1", 1, "task_2", "审批", NodeType.APPROVAL.name(), 1);
         multiLeader.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_MULTI_LEADER);
         multiLeader.setAssigneeValue("2");
-        assertEquals("2级主管", service.calcAssigneeText("task_2", null, "U1", List.of(leader, multiLeader)));
+        assertEquals("2级主管", service.calcAssigneeText("task_2", null, "U1", List.of(leader, script, multiLeader)));
         multiLeader.setAssigneeValue("");
         assertEquals(FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER,
                 service.calcAssigneeText("task_2", null, "U1", List.of(multiLeader)));
@@ -618,6 +622,12 @@ class FlowableNodeConfigServiceTest {
         FlowableNodeConfig roleSingle = approvalNode("task_5");
         roleSingle.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
         roleSingle.setAssigneeValue("R2");
+        FlowableNodeConfig scriptMulti = approvalNode("task_6");
+        scriptMulti.setApproveStrategy("OR_SIGN");
+        scriptMulti.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_SCRIPT);
+        scriptMulti.setAssigneeValue("fun_1");
+        FlowableNodeConfig scriptBlank = approvalNode("task_7");
+        scriptBlank.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_SCRIPT);
 
         FlowableOrgSpi spi = mock(FlowableOrgSpi.class);
         when(spi.getRoleUsers("R1")).thenReturn(List.of("U1", "U2"));
@@ -625,19 +635,27 @@ class FlowableNodeConfigServiceTest {
         when(spi.getLeaderChain("U001", 1)).thenReturn(List.of("U9"));
         when(spi.getLeaderChain("U001", 2)).thenReturn(List.of("U9", "U8"));
         when(spi.getRoleUsers("R2")).thenReturn(List.of("U5", "U6"));
+        when(spi.resolveScriptUsers(eq("fun_1"), any(ScriptAssigneeContext.class))).thenReturn(List.of("U3"));
         when(orgSpiProvider.getIfAvailable()).thenReturn(spi);
         when(mapper.selectLatestPublishedByProcessCodes(anyCollection()))
-                .thenReturn(List.of(roleMulti, deptSingle, leaderSingle, multiLeader, roleSingle));
+                .thenReturn(List.of(roleMulti, deptSingle, leaderSingle, multiLeader, roleSingle, scriptMulti, scriptBlank));
 
         Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", "U001");
 
-        // ROLE/DEPT/LEADER/MULTI_LEADER 经 SPI 动态解析（SPI 返回 null 兜底空集合）；
+        // ROLE/DEPT/LEADER/MULTI_LEADER/SCRIPT 经 SPI 动态解析（SPI 返回 null 兜底空集合）；
         // 单审批人动态节点多人取首个，解析为空跳过注入
-        assertEquals(4, variables.size());
+        assertEquals(5, variables.size());
         assertEquals(List.of("U1", "U2"), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_1"));
         assertEquals("U9", variables.get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_3"));
         assertEquals(List.of("U9", "U8"), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_4"));
         assertEquals("U5", variables.get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_5"));
+        assertEquals(List.of("U3"), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_6"));
+        // 脚本解析上下文回传流程/节点/发起人
+        ArgumentCaptor<ScriptAssigneeContext> contextCaptor = ArgumentCaptor.forClass(ScriptAssigneeContext.class);
+        verify(spi).resolveScriptUsers(eq("fun_1"), contextCaptor.capture());
+        assertEquals("flow_1", contextCaptor.getValue().getProcessCode());
+        assertEquals("task_6", contextCaptor.getValue().getNodeKey());
+        assertEquals("U001", contextCaptor.getValue().getStartUserId());
     }
 
     @Test
@@ -655,7 +673,7 @@ class FlowableNodeConfigServiceTest {
     }
 
     @Test
-    void calculateAssigneeVariablesShouldThrowSpiMissingForDeptLeaderMultiLeader() {
+    void calculateAssigneeVariablesShouldThrowSpiMissingForDynamicTypes() {
         FlowableNodeConfig deptNode = approvalNode("task_1");
         deptNode.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_DEPT);
         deptNode.setAssigneeValue("D1");
@@ -664,10 +682,13 @@ class FlowableNodeConfigServiceTest {
         FlowableNodeConfig multiLeaderNode = approvalNode("task_3");
         multiLeaderNode.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_MULTI_LEADER);
         multiLeaderNode.setAssigneeValue("2");
+        FlowableNodeConfig scriptNode = approvalNode("task_4");
+        scriptNode.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_SCRIPT);
+        scriptNode.setAssigneeValue("fun_1");
         when(orgSpiProvider.getIfAvailable()).thenReturn(null);
-        // 连续三次调用分别命中 DEPT/LEADER/MULTI_LEADER 节点
+        // 连续四次调用分别命中 DEPT/LEADER/MULTI_LEADER/SCRIPT 节点
         when(mapper.selectLatestPublishedByProcessCodes(anyCollection()))
-                .thenReturn(List.of(deptNode), List.of(leaderNode), List.of(multiLeaderNode));
+                .thenReturn(List.of(deptNode), List.of(leaderNode), List.of(multiLeaderNode), List.of(scriptNode));
 
         ValidationException deptEx = assertThrows(ValidationException.class,
                 () -> service.calculateAssigneeVariables("flow_1", "U001"));
@@ -678,6 +699,75 @@ class FlowableNodeConfigServiceTest {
         ValidationException multiLeaderEx = assertThrows(ValidationException.class,
                 () -> service.calculateAssigneeVariables("flow_1", "U001"));
         assertTrue(multiLeaderEx.getMessage().contains("暂不支持按连续多级主管解析审批人"));
+        ValidationException scriptEx = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001"));
+        assertTrue(scriptEx.getMessage().contains("暂不支持按脚本解析审批人"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldApplyToAdminStrategy() {
+        FlowableNodeConfig toAdminMulti = approvalNode("task_1");
+        toAdminMulti.setApproveStrategy("COUNTERSIGN_ALL");
+        toAdminMulti.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
+        toAdminMulti.setEmptyAssigneeStrategy(FlowableConstants.EMPTY_ASSIGNEE_STRATEGY_TO_ADMIN);
+        FlowableNodeConfig toAdminSingle = approvalNode("task_2");
+        toAdminSingle.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
+        toAdminSingle.setEmptyAssigneeStrategy(FlowableConstants.EMPTY_ASSIGNEE_STRATEGY_TO_ADMIN);
+
+        FlowableOrgSpi spi = mock(FlowableOrgSpi.class);
+        when(spi.getAdminUsers()).thenReturn(List.of("A1", "A2"));
+        when(orgSpiProvider.getIfAvailable()).thenReturn(spi);
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection()))
+                .thenReturn(List.of(toAdminMulti, toAdminSingle));
+
+        Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", "U001");
+
+        // 空审批人转管理员：多实例注入管理员集合，单审批人取首个
+        assertEquals(2, variables.size());
+        assertEquals(List.of("A1", "A2"), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_1"));
+        assertEquals("A1", variables.get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_2"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldFallbackSkipWhenAdminsEmpty() {
+        FlowableNodeConfig node = approvalNode("task_1");
+        node.setApproveStrategy("COUNTERSIGN_ALL");
+        node.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
+        node.setEmptyAssigneeStrategy(FlowableConstants.EMPTY_ASSIGNEE_STRATEGY_TO_ADMIN);
+        FlowableOrgSpi spi = mock(FlowableOrgSpi.class);
+        when(spi.getAdminUsers()).thenReturn(null);
+        when(orgSpiProvider.getIfAvailable()).thenReturn(spi);
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(node));
+
+        // 管理员为空回退跳过：多实例注入空列表由引擎跳过节点
+        Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", "U001");
+        assertEquals(List.of(), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_1"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldThrowWhenToAdminSpiMissing() {
+        FlowableNodeConfig node = approvalNode("task_1");
+        node.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
+        node.setEmptyAssigneeStrategy(FlowableConstants.EMPTY_ASSIGNEE_STRATEGY_TO_ADMIN);
+        when(orgSpiProvider.getIfAvailable()).thenReturn(null);
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(node));
+
+        ValidationException ex = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001"));
+        assertTrue(ex.getMessage().contains("暂不支持转管理员策略"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldThrowWhenSuspendStrategy() {
+        FlowableNodeConfig node = approvalNode("task_1");
+        node.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
+        node.setEmptyAssigneeStrategy(FlowableConstants.EMPTY_ASSIGNEE_STRATEGY_SUSPEND);
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(node));
+
+        // 空审批人挂起策略：中断发起并提示人工处理
+        ValidationException ex = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001"));
+        assertTrue(ex.getMessage().contains("审批人为空，已按挂起策略中断"));
     }
 
     @Test

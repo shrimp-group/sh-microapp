@@ -148,6 +148,7 @@ class NodeConfigRestTest {
         req.setVersion(2);
         req.setAssigneeType("USER");
         req.setAssigneeValue("U5");
+        req.setEmptyAssigneeStrategy("TO_ADMIN");
         req.setFormFields("{}");
         req.setApproveStrategy("COUNTERSIGN_RATIO");
         req.setApproveRatio(new java.math.BigDecimal("0.5"));
@@ -156,6 +157,7 @@ class NodeConfigRestTest {
         verify(nodeConfigService).updateByIdSelective(argThat(u ->
                 "USER".equals(u.getAssigneeType())
                         && "U5".equals(u.getAssigneeValue())
+                        && "TO_ADMIN".equals(u.getEmptyAssigneeStrategy())
                         && "{}".equals(u.getFormFields())
                         && "COUNTERSIGN_RATIO".equals(u.getApproveStrategy())
                         && new java.math.BigDecimal("0.5").compareTo(u.getApproveRatio()) == 0
@@ -169,6 +171,18 @@ class NodeConfigRestTest {
         req.setId(1L);
         req.setVersion(2);
         req.setApproveStrategy("UNKNOWN");
+
+        assertThrows(ValidationException.class, () -> rest.update(req));
+        verify(nodeConfigService, never()).updateByIdSelective(any(FlowableNodeConfig.class));
+    }
+
+    @Test
+    void updateShouldThrowWhenEmptyAssigneeStrategyUnknown() {
+        when(nodeConfigService.selectById(1L)).thenReturn(new FlowableNodeConfig());
+        NodeUpdateReq req = new NodeUpdateReq();
+        req.setId(1L);
+        req.setVersion(2);
+        req.setEmptyAssigneeStrategy("UNKNOWN");
 
         assertThrows(ValidationException.class, () -> rest.update(req));
         verify(nodeConfigService, never()).updateByIdSelective(any(FlowableNodeConfig.class));

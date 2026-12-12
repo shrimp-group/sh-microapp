@@ -1,5 +1,7 @@
 package com.wkclz.micro.flowable.spi;
 
+import com.wkclz.micro.flowable.bean.dto.ScriptAssigneeContext;
+
 import java.util.List;
 
 /**
@@ -34,4 +36,21 @@ public interface FlowableOrgSpi {
      * @return 主管用户编码集合，可为空集合，禁止返回 null
      */
     List<String> getLeaderChain(String userCode, int levels);
+
+    /**
+     * 返回流程管理员用户编码集合（空审批人策略 TO_ADMIN 转管理员时使用）
+     *
+     * @return 管理员用户编码集合，可为空集合，禁止返回 null
+     */
+    List<String> getAdminUsers();
+
+    /**
+     * 按脚本解析审批人：脚本标识/内容由节点配置 assigneeValue 传入，由业务系统定义脚本语法并执行，
+     * 执行环境与安全约束由业务系统自行保证
+     *
+     * @param scriptValue 脚本标识或脚本内容（节点配置 assigneeValue）
+     * @param context     解析上下文（流程编码/节点 key/发起人）
+     * @return 审批人用户编码集合，可为空集合，禁止返回 null
+     */
+    List<String> resolveScriptUsers(String scriptValue, ScriptAssigneeContext context);
 }

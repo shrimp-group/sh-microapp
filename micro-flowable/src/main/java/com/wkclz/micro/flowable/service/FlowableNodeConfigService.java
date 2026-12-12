@@ -5,6 +5,7 @@ import com.wkclz.core.base.BaseEntity;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.flowable.client.bean.req.DeployNodeStrategy;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
+import com.wkclz.micro.flowable.bean.dto.ScriptAssigneeContext;
 import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
 import com.wkclz.micro.flowable.bean.enums.ApproveStrategy;
 import com.wkclz.micro.flowable.bean.enums.NodeType;
@@ -193,6 +194,7 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             copy.setConditionExpr(node.getConditionExpr());
             copy.setAssigneeType(node.getAssigneeType());
             copy.setAssigneeValue(node.getAssigneeValue());
+            copy.setEmptyAssigneeStrategy(node.getEmptyAssigneeStrategy());
             copy.setApproveStrategy(node.getApproveStrategy());
             copy.setApproveRatio(node.getApproveRatio());
             copy.setFormFields(node.getFormFields());
@@ -250,7 +252,8 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
     /**
      * 发起时按最新已发布版本节点配置解析审批人并生成引擎变量：
      * 多实例策略节点注入 assignees_<nodeKey> 列表（USER 按逗号拆分、STARTER 为发起人、
-     * ROLE/DEPT/LEADER/MULTI_LEADER 经 FlowableOrgSpi 动态解析）；SINGLE 节点在审批人可解析时注入 assignee_<nodeKey> 单值（多人配置取首个）。
+     * ROLE/DEPT/LEADER/MULTI_LEADER/SCRIPT 经 FlowableOrgSpi 动态解析）；SINGLE 节点在审批人可解析时注入 assignee_<nodeKey> 单值（多人配置取首个）。
+     * 解析为空时按空审批人策略处理：SKIP 跳过（默认）/TO_ADMIN 转管理员（SPI getAdminUsers）/SUSPEND 中断发起；
      * 动态类型在业务系统未实现 FlowableOrgSpi 时抛"暂不支持"，中断发起并提示
      * 变量名与部署改写表达式配对（FlowableConstants.ASSIGNEE(S)_VAR_PREFIX）
      */
@@ -264,19 +267,17 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             }
             boolean multiInstance = node.getApproveStrategy() != null
                     && ApproveStrategy.valueOf(node.getApproveStrategy()).isMultiInstance();
-            List<String> assignees = resolveAssignees(node, startUserId);
+            List<String> assignees = resolveAssignees(node, processCode, startUserId);
+            if (assignees.isEmpty()) {
+                assignees = applyEmptyAssigneeStrategy(node, processCode);
+            }
             if (multiInstance) {
                 if (assignees.isEmpty()) {
                     log.warn("多实例节点审批人为空，运行时将跳过该节点: processCode={}, nodeKey={}, assigneeType={}",
                             processCode, node.getNodeKey(), node.getAssigneeType());
                 }
                 variables.put(FlowableConstants.ASSIGNEES_VAR_PREFIX + node.getNodeKey(), assignees);
-            } else if (isAssigneeResolvable(node) || isDynamicAssigneeType(node.getAssigneeType())) {
-                if (assignees.isEmpty()) {
-                    log.warn("单审批人节点审批人解析为空，跳过变量注入: processCode={}, nodeKey={}, assigneeType={}",
-                            processCode, node.getNodeKey(), node.getAssigneeType());
-                    continue;
-                }
+            } else if (!assignees.isEmpty()) {
                 if (assignees.size() > 1) {
                     log.warn("单审批人节点配置多人，仅取首个: processCode={}, nodeKey={}", processCode, node.getNodeKey());
                 }
@@ -287,6 +288,32 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
         return variables;
     }
 
+    /** 空审批人策略处理（解析结果为空时）：TO_ADMIN 转管理员、SUSPEND 中断发起、SKIP（默认）跳过 */
+    private List<String> applyEmptyAssigneeStrategy(FlowableNodeConfig node, String processCode) {
+        String strategy = node.getEmptyAssigneeStrategy();
+        if (FlowableConstants.EMPTY_ASSIGNEE_STRATEGY_SUSPEND.equals(strategy)) {
+            log.warn("节点审批人为空，按挂起策略中断发起: processCode={}, nodeKey={}", processCode, node.getNodeKey());
+            throw ValidationException.of("节点[" + node.getNodeName() + "]审批人为空，已按挂起策略中断，请配置审批人或联系管理员");
+        }
+        if (FlowableConstants.EMPTY_ASSIGNEE_STRATEGY_TO_ADMIN.equals(strategy)) {
+            FlowableOrgSpi spi = flowableOrgSpiProvider.getIfAvailable();
+            if (spi == null) {
+                log.warn("转管理员策略未支持: nodeKey={}", node.getNodeKey());
+                throw ValidationException.of("暂不支持转管理员策略，业务系统未实现 FlowableOrgSpi");
+            }
+            List<String> admins = spi.getAdminUsers();
+            if (admins == null || admins.isEmpty()) {
+                log.warn("转管理员策略管理员为空，回退跳过: processCode={}, nodeKey={}", processCode, node.getNodeKey());
+                return List.of();
+            }
+            log.info("空审批人转管理员: processCode={}, nodeKey={}, admins={}", processCode, node.getNodeKey(), admins.size());
+            return admins;
+        }
+        log.warn("节点审批人为空，按跳过策略处理: processCode={}, nodeKey={}, strategy={}",
+                processCode, node.getNodeKey(), strategy);
+        return List.of();
+    }
+
     /** 审批人是否可静态解析：USER 类型且配置值非空，或 STARTER 类型 */
     private boolean isAssigneeResolvable(FlowableNodeConfig node) {
         return (FlowableConstants.ASSIGNEE_TYPE_USER.equals(node.getAssigneeType())
@@ -294,12 +321,13 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
                 || FlowableConstants.ASSIGNEE_TYPE_STARTER.equals(node.getAssigneeType());
     }
 
-    /** 动态审批人类型（ROLE/DEPT/LEADER/MULTI_LEADER）：解析依赖业务系统实现 FlowableOrgSpi */
+    /** 动态审批人类型（ROLE/DEPT/LEADER/MULTI_LEADER/SCRIPT）：解析依赖业务系统实现 FlowableOrgSpi */
     private boolean isDynamicAssigneeType(String assigneeType) {
         return FlowableConstants.ASSIGNEE_TYPE_ROLE.equals(assigneeType)
                 || FlowableConstants.ASSIGNEE_TYPE_DEPT.equals(assigneeType)
                 || FlowableConstants.ASSIGNEE_TYPE_LEADER.equals(assigneeType)
-                || FlowableConstants.ASSIGNEE_TYPE_MULTI_LEADER.equals(assigneeType);
+                || FlowableConstants.ASSIGNEE_TYPE_MULTI_LEADER.equals(assigneeType)
+                || FlowableConstants.ASSIGNEE_TYPE_SCRIPT.equals(assigneeType);
     }
 
     /** 动态审批人类型是否当前可解析：业务系统已实现 FlowableOrgSpi */
@@ -319,15 +347,19 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
         if (FlowableConstants.ASSIGNEE_TYPE_LEADER.equals(assigneeType)) {
             return "直属上级";
         }
+        if (FlowableConstants.ASSIGNEE_TYPE_SCRIPT.equals(assigneeType)) {
+            return "脚本";
+        }
         return "连续多级主管";
     }
 
     /**
      * 解析节点审批人集合：USER 按逗号拆分、STARTER 为发起人、ROLE/DEPT 按编码经 SPI 解析成员、
-     * LEADER 为发起人直属上级、MULTI_LEADER 为发起人连续多级主管（assigneeValue 存级数，正整数）；
+     * LEADER 为发起人直属上级、MULTI_LEADER 为发起人连续多级主管（assigneeValue 存级数，正整数）、
+     * SCRIPT 经 SPI 脚本解析（assigneeValue 为脚本标识/内容）；
      * 动态类型在 SPI 未实现时抛 ValidationException 提示"暂不支持"
      */
-    private List<String> resolveAssignees(FlowableNodeConfig node, String startUserId) {
+    private List<String> resolveAssignees(FlowableNodeConfig node, String processCode, String startUserId) {
         String type = node.getAssigneeType();
         if (FlowableConstants.ASSIGNEE_TYPE_USER.equals(type) && isAssigneeResolvable(node)) {
             return Arrays.stream(node.getAssigneeValue().split(","))
@@ -347,14 +379,14 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             log.warn("动态审批人解析未支持: nodeKey={}, assigneeType={}", node.getNodeKey(), type);
             throw ValidationException.of("暂不支持按" + dynamicTypeDesc(type) + "解析审批人，业务系统未实现 FlowableOrgSpi");
         }
-        List<String> users = resolveDynamicBySpi(node, startUserId, spi);
+        List<String> users = resolveDynamicBySpi(node, processCode, startUserId, spi);
         log.info("动态解析审批人完成: nodeKey={}, assigneeType={}, assigneeValue={}, users={}",
                 node.getNodeKey(), type, node.getAssigneeValue(), users.size());
         return users;
     }
 
     /** 动态类型 SPI 解析：配置值/发起人缺失告警返回空集合，SPI 返回 null 兜底为空集合 */
-    private List<String> resolveDynamicBySpi(FlowableNodeConfig node, String startUserId, FlowableOrgSpi spi) {
+    private List<String> resolveDynamicBySpi(FlowableNodeConfig node, String processCode, String startUserId, FlowableOrgSpi spi) {
         String type = node.getAssigneeType();
         String value = node.getAssigneeValue();
         List<String> users = List.of();
@@ -365,6 +397,13 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             }
             users = FlowableConstants.ASSIGNEE_TYPE_ROLE.equals(type)
                     ? spi.getRoleUsers(value) : spi.getDeptUsers(value);
+        } else if (FlowableConstants.ASSIGNEE_TYPE_SCRIPT.equals(type)) {
+            if (value == null || value.isEmpty()) {
+                log.warn("动态审批人配置值为空: nodeKey={}, assigneeType={}", node.getNodeKey(), type);
+                return users;
+            }
+            ScriptAssigneeContext context = new ScriptAssigneeContext(processCode, node.getNodeKey(), startUserId);
+            users = spi.resolveScriptUsers(value, context);
         } else {
             int levels = FlowableConstants.ASSIGNEE_TYPE_LEADER.equals(type) ? 1 : parseMultiLeaderLevels(node);
             if (startUserId == null || startUserId.isEmpty()) {
@@ -430,6 +469,8 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
                 return startUserId != null ? startUserId : FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER;
             case FlowableConstants.ASSIGNEE_TYPE_LEADER:
                 return "直属上级";
+            case FlowableConstants.ASSIGNEE_TYPE_SCRIPT:
+                return "脚本";
             case FlowableConstants.ASSIGNEE_TYPE_MULTI_LEADER:
                 return node.getAssigneeValue() != null && !node.getAssigneeValue().isEmpty()
                         ? node.getAssigneeValue() + "级主管" : FlowableConstants.EMPTY_ASSIGNEE_PLACEHOLDER;

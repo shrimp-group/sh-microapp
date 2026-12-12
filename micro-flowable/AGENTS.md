@@ -30,9 +30,11 @@ src/main/java/com/wkclz/micro/flowable/
 │   └── FlowableClientAspect.java        # AOP 切面：client 调用异常拦截落库
 ├── bean/
 │   ├── constant/
-│   │   └── FlowableConstants.java       # 模块常量（业务编码前缀 apply_/flow_/flow_cat_、空审批人占位符、审批人类型）
+│   │   └── FlowableConstants.java       # 模块常量（业务编码前缀 apply_/flow_/flow_cat_、空审批人占位符/策略、审批人类型）
+│   ├── dto/
+│   │   └── ScriptAssigneeContext.java   # 脚本审批人解析上下文（SPI 入参）
 │   ├── entity/                          # 7 个实体（extends BaseEntity）
-│   ├── enums/                           # 7 个枚举（@Getter + desc 风格）
+│   ├── enums/                           # 8 个枚举（@Getter + desc 风格）
 │   ├── req/                             # 18 个请求 Bean
 │   └── resp/                            # 12 个响应 Bean
 ├── config/
@@ -57,7 +59,7 @@ src/main/java/com/wkclz/micro/flowable/
 │   ├── FlowableErrorLogService.java
 │   └── FlowableCategoryService.java
 └── spi/
-    └── FlowableOrgSpi.java              # 组织架构 SPI（业务系统实现：角色成员/部门成员/审批人主管链）
+    └── FlowableOrgSpi.java              # 组织架构 SPI（业务系统实现：角色成员/部门成员/主管链/管理员/脚本解析）
 
 src/main/resources/
 ├── mapper/                              # 7 个 MyBatis XML
@@ -210,10 +212,11 @@ sh:
 10. **版本删除**：POST /admin/process/version/remove 按单版本删除：仅 DEPLOYED 版本行可删（DRAFT/DISABLED 拒绝），按版本行 deployId 删除引擎部署，本地版本行置 DISABLED（XML 快照保留不删行，乐观锁冲突即抛）；入参 cascade 可选：false（默认，保留已完结历史，该版本存在运行实例时引擎拒绝）/ true（级联删除运行实例与全部历史）；透传 /admin/deploy/remove 语义
 11. **依赖注入**：统一使用 `@Resource`，禁止 `@Autowired`
 12. **共享方法**：`FlowableApplyService.selectByProcInsId`/`updateStatusByProcInsId`（按 procInsId 查询/更新申请单状态，乐观锁）、`FlowableApplyService.selectByProcInsIdWithProcess`/`selectByProcInsIdsWithProcess`（JOIN 流程表回填流程名称）、`FlowableNodeConfigService.selectByProcessCodeAndVersion`/`groupByProcessCode`（按 processCode+processVersion 查询/分组节点配置，运行态回填走最新已发布版本）、`FlowableProcessService.selectByProcessCode`、`FlowableProcessVersionService.selectDraft`/`selectLatestPublished`/`nextDraftVersion`（草稿/最新已发布/下一草稿版本号）供 Rest 层复用，避免在 Rest 层内联拼查询
-13. **常量**：业务编码前缀（`apply_`/`flow_`/`flow_cat_`）、部署锁键前缀、空审批人占位符（`-`）、审批人类型（USER/ROLE/DEPT/STARTER/LEADER/MULTI_LEADER）统一引用 `FlowableConstants`，禁止散落字面量
+13. **常量**：业务编码前缀（`apply_`/`flow_`/`flow_cat_`）、部署锁键前缀、空审批人占位符（`-`）与空审批人策略（SKIP/TO_ADMIN/SUSPEND）、审批人类型（USER/ROLE/DEPT/STARTER/LEADER/MULTI_LEADER/SCRIPT）统一引用 `FlowableConstants`，禁止散落字面量
 14. **待办/已办过滤**：业务端 `task/todo/page` 与 `task/done/page` 均固定按当前登录用户过滤（Rest 层强制覆盖 assignee，忽略外部传参），防越权查看他人任务；管理端透传查询不受影响
 15. **节点审批策略**：`flowable_node_config.approve_strategy`（SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL，空=SINGLE）+ `approve_ratio`（0~1，仅 COUNTERSIGN_RATIO）；部署时 `buildNodeStrategies` 按草稿版本节点配置组装策略经 `ProcessDeployReq.nodeStrategies` 下发，sh-flowable-server `MultiInstanceRewriter` 改写部署副本 BPMN（多实例 + 完成条件表达式，仅改副本不回写版本表）；发起时 `calculateAssigneeVariables` 按最新已发布版本解析审批人并注入引擎变量——多实例节点 `assignees_<nodeKey>` 列表、SINGLE 节点 `assignee_<nodeKey>` 单值（多人取首个），变量名与部署改写表达式配对；待办行回填投票状态（voteDone/voteTotal）与同节点剩余审批人（coAssignees），依次审批由顺序多实例按集合顺序逐个产生待办
-16. **组织架构 SPI（审批人动态解析）**：角色成员/部门成员/主管链等组织数据由业务系统提供——业务系统实现 `com.wkclz.micro.flowable.spi.FlowableOrgSpi`（`getRoleUsers(roleCode)`/`getDeptUsers(deptCode)`/`getLeaderChain(userCode, levels)`）并注册为 Spring Bean；发起时按节点配置动态解析：ROLE=角色成员、DEPT=部门成员、LEADER=发起人直属上级（levels=1）、MULTI_LEADER=发起人连续 n 级主管（assigneeValue 存级数正整数，非法抛业务异常）；SPI 未实现时动态类型解析抛 ValidationException 提示"暂不支持按xx解析审批人，业务系统未实现 FlowableOrgSpi"，中断发起；SPI 已实现时动态类型 SINGLE 节点下发单审批人策略；配置值/发起人为空时告警返回空集合（多实例由引擎跳过节点），SPI 返回 null 兜底空集合
+16. **组织架构 SPI（审批人动态解析）**：角色成员/部门成员/主管链/管理员/脚本解析由业务系统提供——业务系统实现 `com.wkclz.micro.flowable.spi.FlowableOrgSpi`（`getRoleUsers(roleCode)`/`getDeptUsers(deptCode)`/`getLeaderChain(userCode, levels)`/`getAdminUsers()`/`resolveScriptUsers(scriptValue, ScriptAssigneeContext)`）并注册为 Spring Bean；发起时按节点配置动态解析：ROLE=角色成员、DEPT=部门成员、LEADER=发起人直属上级（levels=1）、MULTI_LEADER=发起人连续 n 级主管（assigneeValue 存级数正整数，非法抛业务异常）、SCRIPT=脚本解析（assigneeValue 为脚本标识/内容，语法与安全约束由业务系统定义保证，SPI 返回审批人集合）；SPI 未实现时动态类型解析抛 ValidationException 提示"暂不支持按xx解析审批人，业务系统未实现 FlowableOrgSpi"，中断发起；SPI 已实现时动态类型 SINGLE 节点下发单审批人策略；配置值/发起人为空时告警返回空集合（进入空审批人策略处理），SPI 返回 null 兜底空集合
+17. **空审批人策略**：`flowable_node_config.empty_assignee_strategy`（SKIP=跳过（默认）/TO_ADMIN=转管理员/SUSPEND=挂起，DDL ALTER 3.3 脚本，NOT NULL DEFAULT 'SKIP'）；发起解析审批人为空时统一应用（静态类型 USER/STARTER 同样生效）：SKIP 注入空列表由引擎跳过节点；TO_ADMIN 经 SPI `getAdminUsers()` 转管理员（SPI 未实现抛"暂不支持转管理员策略"，管理员为空回退跳过）；SUSPEND 抛 ValidationException 提示"节点[xx]审批人为空，已按挂起策略中断"中断发起；管理端 /admin/node/update 可维护该字段（合法值校验），版本复制继承该字段
 
 ## OA/HR 功能对照与规划
 
@@ -237,7 +240,7 @@ sh:
 | 1.8 | 或签 | P0 | ✅ | approveStrategy=OR_SIGN，完成条件 nrOfCompletedInstances >= 1，任一人通过即流转 |
 | 1.9 | 依次审批 | P1 | ✅ | approveStrategy=SEQUENTIAL，顺序多实例（isSequential=true），引擎按审批人集合顺序逐个产生待办 |
 | 1.10 | 节点表单字段权限 | P1 | 🟡 | flowable_node_config.form_fields JSON 字段已预留；无表单字段定义来源与前端渲染约定 |
-| 1.11 | 空审批人策略 | P1 | 🟡 | FlowableConstants 有空审批人占位符 `-`；解析为空时的跳过/挂起策略未成体系 |
+| 1.11 | 空审批人策略 | P1 | ✅ | empty_assignee_strategy（SKIP 跳过（默认）/TO_ADMIN 转管理员（SPI getAdminUsers）/SUSPEND 挂起中断发起），发起解析为空时统一应用；管理端节点配置可维护 |
 
 #### 域 2：审批人解析
 
@@ -250,7 +253,7 @@ sh:
 | 2.5 | 直属上级 | P0 | ✅ | assigneeType=LEADER；发起时经 FlowableOrgSpi.getLeaderChain(startUserId, 1) 解析直属上级 |
 | 2.6 | 连续多级主管 | P1 | ✅ | assigneeType=MULTI_LEADER（assigneeValue 存级数正整数）；发起时经 FlowableOrgSpi.getLeaderChain(startUserId, n) 解析连续 n 级主管链 |
 | 2.7 | 发起人自选 | P1 | ❌ | 申请发起 Req 无节点审批人指定参数 |
-| 2.8 | 脚本/规则解析 | P2 | 🟡 | assigneeType=SCRIPT 已预留；脚本执行环境与安全约束未实现 |
+| 2.8 | 脚本/规则解析 | P2 | ✅ | assigneeType=SCRIPT（assigneeValue 存脚本标识/内容）；发起时经 FlowableOrgSpi.resolveScriptUsers 解析，脚本语法/执行环境/安全约束由业务系统定义保证 |
 
 #### 域 3：审批操作（业务态）
 
@@ -327,19 +330,19 @@ sh:
 
 | 域 | 功能点 | ✅ | 🟡 | ❌ | 完成率 |
 |----|--------|----|----|----|--------|
-| 1 流程建模 | 11 | 8 | 3 | 1 | 73% |
-| 2 审批人解析 | 8 | 6 | 1 | 1 | 75% |
+| 1 流程建模 | 11 | 9 | 2 | 1 | 82% |
+| 2 审批人解析 | 8 | 7 | 0 | 1 | 88% |
 | 3 审批操作 | 13 | 7 | 2 | 4 | 54% |
 | 4 待办与通知 | 8 | 3 | 0 | 5 | 38% |
 | 5 表单体系 | 4 | 1 | 2 | 1 | 25% |
 | 6 查询与监控 | 6 | 3 | 2 | 1 | 50% |
 | 7 业务集成 | 6 | 2 | 1 | 3 | 33% |
 | 8 HR 专项 | 4 | 0 | 0 | 4 | 0% |
-| **合计** | **60** | **30** | **11** | **19** | **~50%（按 P0 权重约 58%）** |
+| **合计** | **60** | **32** | **9** | **19** | **~53%（按 P0 权重约 60%）** |
 
 **结论**：当前已覆盖"单审批人线性审批"主链路（设计→部署→发起→待办→通过/驳回/转办/委派→历史），达到最小闭环；审批人动态解析（ROLE/DEPT/LEADER/MULTI_LEADER）已经 FlowableOrgSpi SPI 闭环。距离支撑 OA/HR 常规审批，主要缺口集中在 4 个方向：
 
-1. **审批人解析收尾**（发起人自选 2.7 + 脚本解析 2.8 + 空审批人策略 1.11），P1/P2
+1. **审批人解析收尾**（发起人自选 2.7，story 009 独立承接），P1；空审批人策略（1.11）与脚本解析（2.8）已闭环
 2. **抄送与通知**（抄送记录、待办提醒、催办）—— 业务体验必备，P0/P1
 3. **业务回调 SPI**（流程结束/节点流转回调业务系统）—— 决定能否被业务模块真正消费，P0
 4. **加签/取回/管理员干预** —— 审批韧性操作，P1
@@ -349,7 +352,7 @@ sh:
 #### 批次 A：审批主链路补强（P0，先行）
 
 - [x] A1: 节点审批策略（会签/或签/依次审批）—— node_config 增加 approveStrategy 字段（SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL）；server 侧部署时按策略改写 BPMN multiInstance；业务端待办/已办适配多人任务
-- [x] A2: 审批人动态解析 —— assigneeType 扩展 LEADER/MULTI_LEADER，新增 FlowableOrgSpi SPI（组织数据由业务系统提供，可桥接 sh-iam）；ROLE/DEPT/LEADER/MULTI_LEADER 发起时经 SPI 解析闭环，SPI 未实现时发起提示"暂不支持"；剩余：空审批人策略（跳过/转管理员/挂起）、发起时自选审批人（见 009）
+- [x] A2: 审批人动态解析 —— assigneeType 扩展 LEADER/MULTI_LEADER/SCRIPT，新增 FlowableOrgSpi SPI（getRoleUsers/getDeptUsers/getLeaderChain/getAdminUsers/resolveScriptUsers，组织数据与脚本解析由业务系统提供，可桥接 sh-iam）；ROLE/DEPT/LEADER/MULTI_LEADER/SCRIPT 发起时经 SPI 解析闭环，SPI 未实现时发起提示"暂不支持"；空审批人策略（empty_assignee_strategy：跳过/转管理员/挂起）；剩余：发起时自选审批人（见 009）
 - [ ] A3: 抄送体系 —— 新增 flowable_cc_record 抄送记录表；"我的抄送"端点 + 已读标记
 - [ ] A4: 业务回调 SPI —— 定义 FlowableCallbackSpi（流程结束 APPROVED/REJECTED/TERMINATED/WITHDRAWN，可选节点流转回调）；复用 updateStatusByProcInsId 状态同步点调用；通知失败落 flowable_error_log 兜底
 

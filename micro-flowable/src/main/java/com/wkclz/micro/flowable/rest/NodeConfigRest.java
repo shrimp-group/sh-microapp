@@ -2,6 +2,7 @@ package com.wkclz.micro.flowable.rest;
 
 import com.wkclz.core.base.R;
 import com.wkclz.core.exception.ValidationException;
+import com.wkclz.micro.flowable.bean.enums.EmptyAssigneeStrategy;
 import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
 import com.wkclz.micro.flowable.bean.entity.FlowableProcessVersion;
 import com.wkclz.micro.flowable.bean.enums.ApproveStrategy;
@@ -74,6 +75,14 @@ public class NodeConfigRest {
         update.setVersion(req.getVersion());
         if (req.getAssigneeType() != null) { update.setAssigneeType(req.getAssigneeType()); }
         if (req.getAssigneeValue() != null) { update.setAssigneeValue(req.getAssigneeValue()); }
+        if (req.getEmptyAssigneeStrategy() != null) {
+            try {
+                EmptyAssigneeStrategy.valueOf(req.getEmptyAssigneeStrategy());
+            } catch (IllegalArgumentException e) {
+                throw ValidationException.of("未知空审批人策略: " + req.getEmptyAssigneeStrategy());
+            }
+            update.setEmptyAssigneeStrategy(req.getEmptyAssigneeStrategy());
+        }
         if (req.getApproveStrategy() != null) {
             try {
                 ApproveStrategy.valueOf(req.getApproveStrategy());
