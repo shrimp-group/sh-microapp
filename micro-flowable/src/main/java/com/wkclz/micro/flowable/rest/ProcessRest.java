@@ -3,8 +3,6 @@ package com.wkclz.micro.flowable.rest;
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.base.R;
 import com.wkclz.core.exception.ValidationException;
-import com.wkclz.flowable.client.bean.req.ProcessDefPageReq;
-import com.wkclz.flowable.client.bean.resp.ProcessDefPageResp;
 import com.wkclz.flowable.client.config.FlowableClient;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
 import com.wkclz.micro.flowable.bean.entity.FlowableCategory;
@@ -31,11 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -305,71 +299,44 @@ public class ProcessRest {
         return R.ok(resp);
     }
 
-    @Operation(summary = "7.流程-清理旧版本", description = "保留引擎最新版本，删除其余旧版本部署并将本地对应版本行置 DISABLED（本地 XML 快照保留）；cascade=false 默认保留已完结历史，true 级联删除运行实例与历史")
-    @PostMapping(Route.ADMIN_PROCESS_REMOVE_OLD_VERSIONS)
+    @Operation(summary = "7.流程-版本删除", description = "删除指定已发布版本的引擎部署，本地对应版本行置 DISABLED（XML 快照保留）；cascade=false 默认保留已完结历史，该版本存在运行实例时引擎拒绝，true 级联删除运行实例与历史")
+    @PostMapping(Route.ADMIN_PROCESS_VERSION_REMOVE)
     @Transactional(rollbackFor = Exception.class)
-    public R<Integer> removeOldVersions(@Valid @RequestBody ProcessCleanupReq req) {
-        log.info("清理流程旧版本: id={}, cascade={}", req.getId(), req.getCascade());
+    public R<Void> removeVersion(@Valid @RequestBody ProcessVersionRemoveReq req) {
+        log.info("删除流程版本: id={}, processVersion={}, cascade={}", req.getId(), req.getProcessVersion(), req.getCascade());
         FlowableProcess process = getProcessOrThrow(req.getId());
-        ProcessDefPageReq defReq = new ProcessDefPageReq();
-        defReq.setKey(process.getProcessCode());
-        defReq.setCurrent(1L);
-        defReq.setSize(FlowableConstants.DEF_PAGE_QUERY_SIZE);
-        List<ProcessDefPageResp> defs = flowableClient.getDefinition().page(defReq).getData().getRecords();
-        if (defs == null || defs.isEmpty()) {
-            log.info("无已部署版本，跳过清理: processCode={}", process.getProcessCode());
-            return R.ok(0);
+        FlowableProcessVersion version = versionService.selectByProcessCodeAndVersion(
+                process.getProcessCode(), req.getProcessVersion());
+        if (version == null) {
+            log.warn("版本删除失败，版本行不存在: processCode={}, processVersion={}",
+                    process.getProcessCode(), req.getProcessVersion());
+            throw ValidationException.of("版本不存在");
         }
-        int maxVersion = defs.stream().mapToInt(ProcessDefPageResp::getVersion).max().orElse(0);
-        List<ProcessDefPageResp> oldDefs = new ArrayList<>();
-        for (ProcessDefPageResp def : defs) {
-            if (def.getVersion() < maxVersion) {
-                oldDefs.add(def);
-            }
+        if (!ProcessVersionStatus.DEPLOYED.name().equals(version.getStatus())) {
+            log.warn("版本删除失败，状态非已发布: processCode={}, processVersion={}, status={}",
+                    process.getProcessCode(), version.getProcessVersion(), version.getStatus());
+            throw ValidationException.of("仅已发布版本可删除");
         }
-        oldDefs.sort(Comparator.comparing(ProcessDefPageResp::getVersion));
-        if (oldDefs.isEmpty()) {
-            log.info("无旧版本，跳过清理: processCode={}, maxVersion={}", process.getProcessCode(), maxVersion);
-            return R.ok(0);
+        RemoveReq removeReq = new RemoveReq();
+        try {
+            removeReq.setId(Long.valueOf(version.getDeployId()));
+        } catch (NumberFormatException e) {
+            log.error("版本 deployId 非数字: processCode={}, processVersion={}, deployId={}",
+                    process.getProcessCode(), version.getProcessVersion(), version.getDeployId());
+            throw ValidationException.of("版本 deployId 非数字: " + version.getDeployId());
         }
-        boolean cascade = Boolean.TRUE.equals(req.getCascade());
-        int removed = 0;
-        Set<String> removedDeployIds = new HashSet<>();
-        for (ProcessDefPageResp oldDef : oldDefs) {
-            RemoveReq removeReq = new RemoveReq();
-            try {
-                removeReq.setId(Long.valueOf(oldDef.getDeployId()));
-            } catch (NumberFormatException e) {
-                log.warn("旧版本 deployId 非数字: processCode={}, version={}, deployId={}",
-                        process.getProcessCode(), oldDef.getVersion(), oldDef.getDeployId());
-                throw ValidationException.of("旧版本 deployId 非数字: " + oldDef.getDeployId());
-            }
-            flowableClient.getDeploy().remove(removeReq, cascade);
-            removedDeployIds.add(oldDef.getDeployId());
-            removed++;
+        flowableClient.getDeploy().remove(removeReq, Boolean.TRUE.equals(req.getCascade()));
+        // 本地版本行置 DISABLED（XML 快照保留，不删行；乐观锁）
+        FlowableProcessVersion update = new FlowableProcessVersion();
+        update.setId(version.getId());
+        update.setVersion(version.getVersion());
+        update.setStatus(ProcessVersionStatus.DISABLED.name());
+        if (versionService.updateByIdSelective(update) == 0) {
+            log.warn("版本行停用乐观锁冲突: versionRowId={}, processVersion={}", version.getId(), version.getProcessVersion());
+            throw ValidationException.of("版本已被他人修改，请刷新后重试");
         }
-        // 本地对应版本行置 DISABLED（本地 XML 快照保留，不删行）
-        disableLocalVersions(process.getProcessCode(), removedDeployIds);
-        log.info("清理流程旧版本完成: processCode={}, removed={}", process.getProcessCode(), removed);
-        return R.ok(removed);
-    }
-
-    /** 将本地版本行中 deployId 命中已清理集合且状态为 DEPLOYED 的行置 DISABLED */
-    private void disableLocalVersions(String processCode, Set<String> removedDeployIds) {
-        for (FlowableProcessVersion version : versionService.listByProcessCode(processCode)) {
-            if (version.getDeployId() == null || !removedDeployIds.contains(version.getDeployId())
-                    || !ProcessVersionStatus.DEPLOYED.name().equals(version.getStatus())) {
-                continue;
-            }
-            FlowableProcessVersion update = new FlowableProcessVersion();
-            update.setId(version.getId());
-            update.setVersion(version.getVersion());
-            update.setStatus(ProcessVersionStatus.DISABLED.name());
-            int rows = versionService.updateByIdSelective(update);
-            if (rows == 0) {
-                log.warn("版本行停用乐观锁冲突: versionRowId={}, processVersion={}", version.getId(), version.getProcessVersion());
-            }
-        }
+        log.info("删除流程版本完成: processCode={}, processVersion={}", process.getProcessCode(), version.getProcessVersion());
+        return R.ok();
     }
 
     @Operation(summary = "8.流程-版本历史", description = "按版本号降序返回全部版本（含草稿）")

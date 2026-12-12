@@ -27,9 +27,6 @@ public final class FlowableConstants {
     /** 部署分布式锁持有上限（秒） */
     public static final int DEPLOY_LOCK_SECONDS = 30;
 
-    /** 清理旧版本时查询流程定义的分页大小（单页大小，按 total 循环分批拉取全量） */
-    public static final long DEF_PAGE_QUERY_SIZE = 500L;
-
     // ========== 节点条件 ==========
 
     /** 网关无出边条件标记（差量同步清除条件时以空串落库，updateByIdSelective 不写 null） */

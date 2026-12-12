@@ -3,7 +3,6 @@ package com.wkclz.micro.flowable.rest;
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.base.R;
 import com.wkclz.core.exception.ValidationException;
-import com.wkclz.flowable.client.bean.resp.ProcessDefPageResp;
 import com.wkclz.flowable.client.config.FlowableClient;
 import com.wkclz.flowable.client.flowable.ProcessDefinitionClient;
 import com.wkclz.flowable.client.flowable.ProcessDeployClient;
@@ -12,12 +11,12 @@ import com.wkclz.micro.flowable.bean.entity.FlowableCategory;
 import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
 import com.wkclz.micro.flowable.bean.entity.FlowableProcess;
 import com.wkclz.micro.flowable.bean.entity.FlowableProcessVersion;
-import com.wkclz.micro.flowable.bean.req.ProcessCleanupReq;
 import com.wkclz.micro.flowable.bean.req.ProcessDeployReq;
 import com.wkclz.micro.flowable.bean.req.ProcessInfoReq;
 import com.wkclz.micro.flowable.bean.req.ProcessUpdateReq;
 import com.wkclz.micro.flowable.bean.req.ProcessUploadReq;
 import com.wkclz.micro.flowable.bean.req.ProcessVersionListReq;
+import com.wkclz.micro.flowable.bean.req.ProcessVersionRemoveReq;
 import com.wkclz.micro.flowable.bean.resp.ProcessDeployResp;
 import com.wkclz.micro.flowable.bean.resp.ProcessInfoResp;
 import com.wkclz.micro.flowable.bean.resp.ProcessUploadResp;
@@ -57,7 +56,7 @@ import static org.mockito.Mockito.when;
  * 流程管理 REST 单元测试（mock Service/Client，BPMN 归一化走真实服务逻辑）
  * 覆盖：分页/详情（版本解析与节点回填）、创建（主表+草稿版本行+节点同步）、
  * 保存（主表乐观锁/草稿更新/无草稿从已发布继承）、删除级联、部署（状态翻转+回写）、
- * 旧版本清理（本地置 DISABLED）、版本历史
+ * 版本删除（本地置 DISABLED）、版本历史
  */
 @ExtendWith(MockitoExtension.class)
 class ProcessRestTest {
@@ -359,87 +358,75 @@ class ProcessRestTest {
     }
 
     @Test
-    void removeOldVersionsShouldSkipWhenNoDefinition() {
+    void removeVersionShouldThrowWhenVersionMissing() {
         when(processService.selectById(1L)).thenReturn(process());
-        // 空 records：无已部署版本直接跳过
-        PageData<ProcessDefPageResp> page = PageData.of(List.of(), 0L);
-        doReturn(R.ok(page)).when(definitionClient).page(any(com.wkclz.flowable.client.bean.req.ProcessDefPageReq.class));
-        ProcessCleanupReq req = new ProcessCleanupReq();
+        when(versionService.selectByProcessCodeAndVersion("flow_1", 9)).thenReturn(null);
+        ProcessVersionRemoveReq req = new ProcessVersionRemoveReq();
         req.setId(1L);
+        req.setProcessVersion(9);
 
-        assertEquals(0, rest.removeOldVersions(req).getData());
+        assertThrows(ValidationException.class, () -> rest.removeVersion(req));
         verify(deployClient, never()).remove(any(RemoveReq.class), eq(false));
     }
 
     @Test
-    void removeOldVersionsShouldSkipWhenNoOldVersion() {
+    void removeVersionShouldThrowWhenNotDeployed() {
         when(processService.selectById(1L)).thenReturn(process());
-        ProcessDefPageResp newest = new ProcessDefPageResp();
-        newest.setDeployId("9");
-        newest.setVersion(3);
-        doReturn(R.ok(PageData.of(List.of(newest), 1L)))
-                .when(definitionClient).page(any(com.wkclz.flowable.client.bean.req.ProcessDefPageReq.class));
-        ProcessCleanupReq req = new ProcessCleanupReq();
+        when(versionService.selectByProcessCodeAndVersion("flow_1", 4)).thenReturn(version(23L, 4, "DRAFT"));
+        ProcessVersionRemoveReq req = new ProcessVersionRemoveReq();
         req.setId(1L);
+        req.setProcessVersion(4);
 
-        assertEquals(0, rest.removeOldVersions(req).getData());
+        assertThrows(ValidationException.class, () -> rest.removeVersion(req));
         verify(deployClient, never()).remove(any(RemoveReq.class), eq(false));
     }
 
     @Test
-    void removeOldVersionsShouldRemoveAscAndDisableLocal() {
+    void removeVersionShouldRemoveDeployAndDisableLocal() {
         when(processService.selectById(1L)).thenReturn(process());
-        ProcessDefPageResp v3 = new ProcessDefPageResp();
-        v3.setDeployId("3");
-        v3.setVersion(3);
-        ProcessDefPageResp v1 = new ProcessDefPageResp();
-        v1.setDeployId("1");
-        v1.setVersion(1);
-        ProcessDefPageResp v2 = new ProcessDefPageResp();
-        v2.setDeployId("2");
-        v2.setVersion(2);
-        doReturn(R.ok(PageData.of(List.of(v3, v1, v2), 3L)))
-                .when(definitionClient).page(any(com.wkclz.flowable.client.bean.req.ProcessDefPageReq.class));
-        // 本地版本行：v1/v2 命中被清理 deployId → 置 DISABLED
-        FlowableProcessVersion local1 = version(21L, 1, "DEPLOYED");
-        local1.setDeployId("1");
-        FlowableProcessVersion local2 = version(22L, 2, "DEPLOYED");
-        local2.setDeployId("2");
-        FlowableProcessVersion draft = version(23L, 4, "DRAFT");
-        when(versionService.listByProcessCode("flow_1")).thenReturn(List.of(local1, local2, draft));
-        ProcessCleanupReq req = new ProcessCleanupReq();
+        FlowableProcessVersion local = version(21L, 1, "DEPLOYED");
+        local.setDeployId("1");
+        when(versionService.selectByProcessCodeAndVersion("flow_1", 1)).thenReturn(local);
+        when(versionService.updateByIdSelective(any(FlowableProcessVersion.class))).thenReturn(1);
+        ProcessVersionRemoveReq req = new ProcessVersionRemoveReq();
         req.setId(1L);
+        req.setProcessVersion(1);
         req.setCascade(true);
 
-        assertEquals(2, rest.removeOldVersions(req).getData());
+        rest.removeVersion(req);
 
-        // 旧版本按版本升序删除，级联开关透传
+        // 级联开关透传引擎删除部署，本地版本行置 DISABLED
         verify(deployClient).remove(argThat(r -> Long.valueOf(1L).equals(r.getId())), eq(true));
-        verify(deployClient).remove(argThat(r -> Long.valueOf(2L).equals(r.getId())), eq(true));
-        // 本地 v1/v2 置 DISABLED，草稿不动
         verify(versionService).updateByIdSelective(argThat(v -> Long.valueOf(21L).equals(v.getId())
                 && "DISABLED".equals(v.getStatus())));
-        verify(versionService).updateByIdSelective(argThat(v -> Long.valueOf(22L).equals(v.getId())
-                && "DISABLED".equals(v.getStatus())));
-        verify(versionService, never()).updateByIdSelective(argThat(v ->
-                Long.valueOf(23L).equals(v.getId())));
     }
 
     @Test
-    void removeOldVersionsShouldThrowWhenDeployIdNotNumber() {
+    void removeVersionShouldThrowWhenDeployIdNotNumber() {
         when(processService.selectById(1L)).thenReturn(process());
-        ProcessDefPageResp v1 = new ProcessDefPageResp();
-        v1.setDeployId("not-a-number");
-        v1.setVersion(1);
-        ProcessDefPageResp v2 = new ProcessDefPageResp();
-        v2.setDeployId("2");
-        v2.setVersion(2);
-        doReturn(R.ok(PageData.of(List.of(v1, v2), 2L)))
-                .when(definitionClient).page(any(com.wkclz.flowable.client.bean.req.ProcessDefPageReq.class));
-        ProcessCleanupReq req = new ProcessCleanupReq();
+        FlowableProcessVersion local = version(21L, 1, "DEPLOYED");
+        local.setDeployId("not-a-number");
+        when(versionService.selectByProcessCodeAndVersion("flow_1", 1)).thenReturn(local);
+        ProcessVersionRemoveReq req = new ProcessVersionRemoveReq();
         req.setId(1L);
+        req.setProcessVersion(1);
 
-        assertThrows(ValidationException.class, () -> rest.removeOldVersions(req));
+        assertThrows(ValidationException.class, () -> rest.removeVersion(req));
+    }
+
+    @Test
+    void removeVersionShouldThrowWhenOptimisticLockConflict() {
+        when(processService.selectById(1L)).thenReturn(process());
+        FlowableProcessVersion local = version(21L, 1, "DEPLOYED");
+        local.setDeployId("1");
+        when(versionService.selectByProcessCodeAndVersion("flow_1", 1)).thenReturn(local);
+        when(versionService.updateByIdSelective(any(FlowableProcessVersion.class))).thenReturn(0);
+        ProcessVersionRemoveReq req = new ProcessVersionRemoveReq();
+        req.setId(1L);
+        req.setProcessVersion(1);
+
+        assertThrows(ValidationException.class, () -> rest.removeVersion(req));
+        verify(deployClient).remove(any(RemoveReq.class), eq(false));
     }
 
     @Test

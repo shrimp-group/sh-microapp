@@ -14,7 +14,7 @@ public interface Route {
     String ADMIN_PROCESS_UPDATE = "/admin/process/update";
     String ADMIN_PROCESS_REMOVE = "/admin/process/remove";
     String ADMIN_PROCESS_DEPLOY = "/admin/process/deploy";
-    String ADMIN_PROCESS_REMOVE_OLD_VERSIONS = "/admin/process/remove-old-versions";
+    String ADMIN_PROCESS_VERSION_REMOVE = "/admin/process/version/remove";
     String ADMIN_PROCESS_VERSION_LIST = "/admin/process/version/list";
 
     // 管理端 - 节点配置
