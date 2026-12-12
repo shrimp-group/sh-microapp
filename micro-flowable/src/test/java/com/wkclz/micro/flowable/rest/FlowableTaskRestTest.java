@@ -134,6 +134,7 @@ class FlowableTaskRestTest {
 
     @Test
     void todoPageShouldPassThroughWhenDataNull() {
+        openIdentity();
         // 引擎返回 data 为空时不做回填
         org.mockito.Mockito.doReturn(R.ok(null)).when(taskClient).todoPage(any(TaskPageReq.class));
 
@@ -144,7 +145,21 @@ class FlowableTaskRestTest {
     }
 
     @Test
+    void todoPageShouldFilterByCurrentUserAndIgnoreExternalAssignee() {
+        openIdentity();
+        org.mockito.Mockito.doReturn(R.ok(null)).when(taskClient).todoPage(any(TaskPageReq.class));
+        TaskPageReq req = new TaskPageReq();
+        req.setAssignee("U_OTHER");
+
+        rest.todoPage(req);
+
+        // 待办固定按当前用户过滤，外部 assignee 传参被覆盖
+        verify(taskClient).todoPage(org.mockito.ArgumentMatchers.argThat(r -> "U001".equals(r.getAssignee())));
+    }
+
+    @Test
     void todoPageShouldFillBusinessInfo() {
+        openIdentity();
         PageData<TaskPageResp> page = PageData.of(List.of(taskPageResp("PI1")), 1L);
         org.mockito.Mockito.doReturn(R.ok(page)).when(taskClient).todoPage(any(TaskPageReq.class));
         when(applyService.selectByProcInsIdsWithProcess(anyCollection())).thenReturn(List.of(applyPageResp("PI1")));
@@ -162,6 +177,7 @@ class FlowableTaskRestTest {
 
     @Test
     void todoPageShouldSkipRowWhenApplyMissing() {
+        openIdentity();
         PageData<TaskPageResp> page = PageData.of(List.of(taskPageResp("PI1"), taskPageResp("PI2")), 2L);
         org.mockito.Mockito.doReturn(R.ok(page)).when(taskClient).todoPage(any(TaskPageReq.class));
         when(applyService.selectByProcInsIdsWithProcess(anyCollection())).thenReturn(List.of());

@@ -56,6 +56,8 @@ public class FlowableTaskRest {
     @Operation(summary = "1.任务审批-待办分页查询")
     @GetMapping(Route.TASK_TODO_PAGE)
     public R<PageData<TaskPageResp>> todoPage(@Valid TaskPageReq req) {
+        // 待办固定按当前用户过滤，忽略外部 assignee 传参
+        req.setAssignee(IdentityContext.getUserCode());
         R<PageData<TaskPageResp>> result = flowableClient.getTask().todoPage(req);
         fillTaskInfo(result.getData(), TaskPageResp::getProcessInstanceId, TaskPageResp::getTaskDefinitionKey,
                 TaskPageResp::getAssignee,

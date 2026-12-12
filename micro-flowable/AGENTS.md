@@ -209,6 +209,7 @@ sh:
 11. **依赖注入**：统一使用 `@Resource`，禁止 `@Autowired`
 12. **共享方法**：`FlowableApplyService.selectByProcInsId`/`updateStatusByProcInsId`（按 procInsId 查询/更新申请单状态，乐观锁）、`FlowableApplyService.selectByProcInsIdWithProcess`/`selectByProcInsIdsWithProcess`（JOIN 流程表回填流程名称）、`FlowableNodeConfigService.selectByProcessCodeAndVersion`/`groupByProcessCode`（按 processCode+processVersion 查询/分组节点配置，运行态回填走最新已发布版本）、`FlowableProcessService.selectByProcessCode`、`FlowableProcessVersionService.selectDraft`/`selectLatestPublished`/`nextDraftVersion`（草稿/最新已发布/下一草稿版本号）供 Rest 层复用，避免在 Rest 层内联拼查询
 13. **常量**：业务编码前缀（`apply_`/`flow_`/`flow_cat_`）、部署锁键前缀、空审批人占位符（`-`）、审批人类型统一引用 `FlowableConstants`，禁止散落字面量
+14. **待办/已办过滤**：业务端 `task/todo/page` 与 `task/done/page` 均固定按当前登录用户过滤（Rest 层强制覆盖 assignee，忽略外部传参），防越权查看他人任务；管理端透传查询不受影响
 
 ## OA/HR 功能对照与规划
 
