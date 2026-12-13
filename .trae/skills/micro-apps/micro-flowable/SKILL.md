@@ -40,7 +40,7 @@ sh-flowable-server（独立部署，内嵌 Flowable 8.0.0，不对外暴露 Ingr
 
 > 版本模型（对齐 micro-dag）：草稿版本号 = 最大已占用版本号 + 1（初始草稿 = 1），发布仅翻转状态（DRAFT → DEPLOYED）不做重挂；无草稿时保存从最新已发布版本继承 XML/formKey 与节点配置再应用修改；旧版本清理后本地版本行置 DISABLED（XML 快照保留）。
 
-## REST API 端点（前缀 /micro-flowable，共 44 个）
+## REST API 端点（前缀 /micro-flowable，共 45 个）
 
 ### 管理端
 
@@ -67,6 +67,7 @@ sh-flowable-server（独立部署，内嵌 Flowable 8.0.0，不对外暴露 Ingr
 | `/apply/create_draft` | POST | 存草稿（DRAFT 状态，不启动流程） |
 | `/apply/submit` | POST | 草稿提交（仅草稿可提交，仅本人申请单） |
 | `/apply/page` `/info` | GET | 我的申请分页/详情（回填当前节点/审批人） |
+| `/apply/node/list` | GET | 自选节点列表（designCode 入参，返回最新已发布版本 APPROVAL 节点的 nodeKey/nodeName/allowSelfSelect，供发起页渲染自选审批人选择器） |
 | `/task/todo/page` `/done/page` `/info` | GET | 待办/已办分页/任务详情 |
 | `/task/complete` `/reject` | POST | 通过/驳回 |
 | `/task/claim` `/unclaim` | POST | 认领/取消认领 |
@@ -107,6 +108,7 @@ sh:
 - 节点审批策略：node_config.approve_strategy（SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL，空=SINGLE）+ approve_ratio；部署时 buildNodeStrategies 经 ProcessDeployReq.nodeStrategies 下发，server 侧 MultiInstanceRewriter 改写部署副本 BPMN 多实例（仅改副本不回写版本表）；发起时 calculateAssigneeVariables 注入审批人变量（多实例 assignees_<nodeKey> 列表 / SINGLE assignee_<nodeKey> 单值，多人取首个）；待办行回填 voteDone/voteTotal 投票状态与 coAssignees 剩余审批人
 - 组织架构 SPI：业务系统实现 `com.wkclz.micro.flowable.spi.FlowableOrgSpi`（getRoleUsers/getDeptUsers/getLeaderChain/getAdminUsers/resolveScriptUsers）并注册 Spring Bean；发起时动态解析 ROLE（角色成员）/DEPT（部门成员）/LEADER（直属上级，levels=1）/MULTI_LEADER（连续 n 级主管，assigneeValue 存级数正整数，非法抛异常）/SCRIPT（脚本解析，assigneeValue 为脚本标识/内容，语法与安全由业务系统定义保证）；SPI 未实现时动态类型发起中断并提示"暂不支持按xx解析审批人"；SPI 已实现时动态类型 SINGLE 节点下发单审批人策略
 - 空审批人策略：node_config.empty_assignee_strategy（SKIP 跳过（默认）/TO_ADMIN 转管理员/SUSPEND 挂起），发起解析审批人为空时统一应用（静态类型同样生效）；TO_ADMIN 经 SPI getAdminUsers 转管理员（管理员为空回退跳过），SUSPEND 中断发起并提示人工处理；管理端 /admin/node/update 可维护
+- 发起人自选：node_config.allow_self_select（0=否默认/1=是，管理端 /admin/node/update 维护、版本复制继承）；ApplyCreateReq/ApplySubmitReq 可携带 nodeAssignees（nodeKey → userIds），仅对 allowSelfSelect=1 的 APPROVAL 节点生效——发起时指定人跳过节点配置解析与空审批人策略直接注入（多实例 assignees_ 列表、SINGLE 取首个并告警），未指定节点仍按 assigneeType 解析并走空审批人策略；非法 nodeKey/非自选节点/空列表严格校验抛 ValidationException；部署时自选节点始终下发策略（多实例下发自身策略、其余 SINGLE）保证注入变量生效；业务端 /apply/node/list（designCode 入参）返回最新已发布版本可自选节点，供发起页渲染自选审批人选择器
 
 ## 重要约束
 
@@ -130,4 +132,4 @@ sh:
 | 草稿提交报"仅草稿可提交"/"无权操作他人申请单" | submit 仅限 DRAFT 状态且本人申请单 |
 
 ---
-更新时间：2026-12-12
+更新时间：2026-12-13

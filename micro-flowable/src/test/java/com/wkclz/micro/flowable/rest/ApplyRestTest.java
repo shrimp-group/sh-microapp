@@ -12,12 +12,16 @@ import com.wkclz.flowable.client.flowable.ProcessInstanceClient;
 import com.wkclz.flowable.client.flowable.TaskClient;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
 import com.wkclz.micro.flowable.bean.entity.FlowableApply;
+import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
 import com.wkclz.micro.flowable.bean.entity.FlowableProcess;
 import com.wkclz.micro.flowable.bean.enums.ApplyStatus;
+import com.wkclz.micro.flowable.bean.enums.NodeType;
 import com.wkclz.micro.flowable.bean.req.ApplyCreateReq;
 import com.wkclz.micro.flowable.bean.req.ApplyPageReq;
+import com.wkclz.micro.flowable.bean.req.ApplySubmitReq;
 import com.wkclz.micro.flowable.bean.resp.ApplyCreateResp;
 import com.wkclz.micro.flowable.bean.resp.ApplyInfoResp;
+import com.wkclz.micro.flowable.bean.resp.ApplyNodeResp;
 import com.wkclz.micro.flowable.bean.resp.ApplyPageResp;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
@@ -42,6 +46,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -50,7 +56,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * 流程申请 REST 单元测试（mockStatic 登录态 + mock Service/Client）
- * 覆盖：发起（设计缺失/正常）、分页与当前节点回填、详情、存草稿、草稿提交（权限/状态校验+正常）
+ * 覆盖：发起（设计缺失/正常/自选审批人透传）、分页与当前节点回填、详情、存草稿、
+ * 草稿提交（权限/状态校验+正常/自选审批人透传）、自选节点列表（仅审批节点）
  */
 @ExtendWith(MockitoExtension.class)
 class ApplyRestTest {
@@ -110,6 +117,12 @@ class ApplyRestTest {
 
     private IdReq idReq(Long id) {
         IdReq req = new IdReq();
+        req.setId(id);
+        return req;
+    }
+
+    private ApplySubmitReq submitReq(Long id) {
+        ApplySubmitReq req = new ApplySubmitReq();
         req.setId(id);
         return req;
     }
@@ -335,7 +348,7 @@ class ApplyRestTest {
         openIdentity();
         when(applyService.selectById(1L)).thenReturn(null);
 
-        assertThrows(ValidationException.class, () -> rest.submit(idReq(1L)));
+        assertThrows(ValidationException.class, () -> rest.submit(submitReq(1L)));
     }
 
     @Test
@@ -343,7 +356,7 @@ class ApplyRestTest {
         openIdentity();
         when(applyService.selectById(1L)).thenReturn(apply(1L, ApplyStatus.RUNNING.name(), null));
 
-        assertThrows(ValidationException.class, () -> rest.submit(idReq(1L)));
+        assertThrows(ValidationException.class, () -> rest.submit(submitReq(1L)));
     }
 
     @Test
@@ -353,7 +366,7 @@ class ApplyRestTest {
         other.setStartUserId("U999");
         when(applyService.selectById(1L)).thenReturn(other);
 
-        assertThrows(ValidationException.class, () -> rest.submit(idReq(1L)));
+        assertThrows(ValidationException.class, () -> rest.submit(submitReq(1L)));
     }
 
     @Test
@@ -362,7 +375,7 @@ class ApplyRestTest {
         when(applyService.selectById(1L)).thenReturn(apply(1L, ApplyStatus.DRAFT.name(), null));
         when(processService.selectByProcessCode("flow_1")).thenReturn(null);
 
-        assertThrows(ValidationException.class, () -> rest.submit(idReq(1L)));
+        assertThrows(ValidationException.class, () -> rest.submit(submitReq(1L)));
     }
 
     @Test
@@ -373,7 +386,7 @@ class ApplyRestTest {
         stubAssigneeVariables();
         when(instanceClient.start(any(com.wkclz.flowable.client.bean.req.ProcessStartReq.class))).thenReturn(startResult());
 
-        R<ApplyCreateResp> result = rest.submit(idReq(1L));
+        R<ApplyCreateResp> result = rest.submit(submitReq(1L));
 
         assertEquals("PI1", result.getData().getProcInsId());
         verify(applyService).updateByIdSelective(any(FlowableApply.class));
@@ -384,11 +397,14 @@ class ApplyRestTest {
     void createShouldMergeAssigneeVariablesIntoStartVariables() {
         openIdentity();
         when(processService.selectByProcessCode("flow_1")).thenReturn(process);
-        // 业务变量与审批人变量合并注入引擎（审批人变量覆盖同名键）
+        // 业务变量与审批人变量合并注入引擎（审批人变量覆盖同名键），自选审批人透传到解析服务
+        java.util.Map<String, List<String>> nodeAssignees = new java.util.LinkedHashMap<>();
+        nodeAssignees.put("task_1", List.of("U001", "U002"));
         java.util.Map<String, Object> assigneeVars = new java.util.LinkedHashMap<>();
         assigneeVars.put(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_1", List.of("U001", "U002"));
         assigneeVars.put(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_2", "U001");
-        when(nodeConfigService.calculateAssigneeVariables("flow_1", "U001")).thenReturn(assigneeVars);
+        when(nodeConfigService.calculateAssigneeVariables(eq("flow_1"), eq("U001"), eq(nodeAssignees)))
+                .thenReturn(assigneeVars);
         when(redisIdGenerator.generateIdWithPrefix(FlowableConstants.APPLY_CODE_PREFIX)).thenReturn("apply_1");
         when(applyService.insert(any(FlowableApply.class))).thenAnswer(inv -> {
             FlowableApply arg = inv.getArgument(0);
@@ -399,9 +415,12 @@ class ApplyRestTest {
         when(instanceClient.start(any(com.wkclz.flowable.client.bean.req.ProcessStartReq.class))).thenReturn(startResult());
         ApplyCreateReq req = createReq();
         req.setVariables(java.util.Map.of("amount", 100));
+        req.setNodeAssignees(nodeAssignees);
 
         rest.create(req);
 
+        // 发起人自选审批人按请求原样透传
+        verify(nodeConfigService).calculateAssigneeVariables(eq("flow_1"), eq("U001"), eq(nodeAssignees));
         org.mockito.ArgumentCaptor<com.wkclz.flowable.client.bean.req.ProcessStartReq> captor =
                 org.mockito.ArgumentCaptor.forClass(com.wkclz.flowable.client.bean.req.ProcessStartReq.class);
         verify(instanceClient).start(captor.capture());
@@ -411,8 +430,53 @@ class ApplyRestTest {
         assertEquals("U001", startReq.getVariables().get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_2"));
     }
 
-    /** 发起链路审批人变量默认桩：空变量 */
+    @Test
+    void submitShouldPassNodeAssigneesToCalculateVariables() {
+        openIdentity();
+        when(applyService.selectById(1L)).thenReturn(apply(1L, ApplyStatus.DRAFT.name(), null));
+        when(processService.selectByProcessCode("flow_1")).thenReturn(process);
+        // 草稿提交同样透传自选审批人到三参解析重载
+        java.util.Map<String, List<String>> nodeAssignees = java.util.Map.of("task_1", List.of("U1", "U2"));
+        when(nodeConfigService.calculateAssigneeVariables(eq("flow_1"), eq("U001"), eq(nodeAssignees)))
+                .thenReturn(java.util.Map.of());
+        when(instanceClient.start(any(com.wkclz.flowable.client.bean.req.ProcessStartReq.class))).thenReturn(startResult());
+
+        ApplySubmitReq req = submitReq(1L);
+        req.setNodeAssignees(nodeAssignees);
+        rest.submit(req);
+
+        verify(nodeConfigService).calculateAssigneeVariables(eq("flow_1"), eq("U001"), eq(nodeAssignees));
+    }
+
+    @Test
+    void selfSelectNodesShouldFilterApprovalNodes() {
+        // 混合节点（审批/抄送/开始）仅 APPROVAL 映射进自选节点响应
+        FlowableNodeConfig approval = new FlowableNodeConfig();
+        approval.setNodeKey("task_1");
+        approval.setNodeName("部门审批");
+        approval.setNodeType(NodeType.APPROVAL.name());
+        approval.setAllowSelfSelect(1);
+        FlowableNodeConfig cc = new FlowableNodeConfig();
+        cc.setNodeKey("cc_1");
+        cc.setNodeName("抄送");
+        cc.setNodeType(NodeType.CC.name());
+        cc.setAllowSelfSelect(0);
+        FlowableNodeConfig start = new FlowableNodeConfig();
+        start.setNodeKey("start_1");
+        start.setNodeName("开始");
+        start.setNodeType(NodeType.START.name());
+        when(nodeConfigService.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(approval, cc, start));
+
+        R<List<ApplyNodeResp>> result = rest.selfSelectNodes("flow_1");
+
+        assertEquals(1, result.getData().size());
+        assertEquals("task_1", result.getData().get(0).getNodeKey());
+        assertEquals("部门审批", result.getData().get(0).getNodeName());
+        assertEquals(Integer.valueOf(1), result.getData().get(0).getAllowSelfSelect());
+    }
+
+    /** 发起链路审批人变量默认桩：空变量（三参重载，含自选审批人透传参数） */
     private void stubAssigneeVariables() {
-        when(nodeConfigService.calculateAssigneeVariables(any(), any())).thenReturn(java.util.Map.of());
+        when(nodeConfigService.calculateAssigneeVariables(any(), any(), any())).thenReturn(java.util.Map.of());
     }
 }

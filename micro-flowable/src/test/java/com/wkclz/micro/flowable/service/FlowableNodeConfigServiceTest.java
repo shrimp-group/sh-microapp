@@ -28,7 +28,8 @@ import static org.mockito.Mockito.*;
  * 节点配置服务单元测试（纯 Mockito，BPMN 解析走真实 flowable-bpmn-converter）
  * 覆盖：XML 差量同步（新增/更新/删除/解析失败跳过）、版本复制、
  * 节点元素类型映射、处理人展示文本全分支、最新已发布版本批量查询与分组、
- * SPI 动态审批人解析（ROLE/DEPT/LEADER/MULTI_LEADER + 未实现时"暂不支持"）
+ * SPI 动态审批人解析（ROLE/DEPT/LEADER/MULTI_LEADER + 未实现时"暂不支持"）、
+ * 发起人自选审批人（多实例注入清洗列表/SINGLE 取首个/未指定走配置解析与空策略/校验拒绝/部署 SINGLE 下发）
  */
 @ExtendWith(MockitoExtension.class)
 class FlowableNodeConfigServiceTest {
@@ -373,6 +374,7 @@ class FlowableNodeConfigServiceTest {
         FlowableNodeConfig source = node(1L, "flow_1", 1, "task_1", "审批", NodeType.APPROVAL.name(), 0);
         source.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
         source.setAssigneeValue("U5");
+        source.setAllowSelfSelect(1);
         source.setFormFields("{}");
         source.setConditionExpr("{\"f1\":\"${a>1}\"}");
         when(mapper.getNodeConfigList(any(FlowableNodeConfig.class)))
@@ -393,6 +395,8 @@ class FlowableNodeConfigServiceTest {
         assertEquals("task_1", copy.getNodeKey());
         assertEquals(FlowableConstants.ASSIGNEE_TYPE_USER, copy.getAssigneeType());
         assertEquals("U5", copy.getAssigneeValue());
+        // 自选开关随行继承
+        assertEquals(1, copy.getAllowSelfSelect());
         assertEquals("{}", copy.getFormFields());
         assertEquals("{\"f1\":\"${a>1}\"}", copy.getConditionExpr());
         assertEquals(0, copy.getSort());
@@ -809,6 +813,141 @@ class FlowableNodeConfigServiceTest {
         Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", null);
 
         assertTrue(variables.isEmpty());
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldInjectCleanedListForMultiInstanceSelfSelect() {
+        // 自选命中多实例节点：注入清洗后列表；assigneeType 配置 ROLE 且 SPI 未实现，
+        // 若走节点配置解析会抛"暂不支持"，不抛即证明自选节点跳过配置解析与空审批人策略
+        FlowableNodeConfig multi = approvalNode("task_1");
+        multi.setApproveStrategy("OR_SIGN");
+        multi.setAllowSelfSelect(1);
+        multi.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_ROLE);
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(multi));
+
+        Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", "U001",
+                Map.of("task_1", List.of(" U1 ", "", "U2", "U1 ")));
+
+        // 自选列表清洗（trim/去空白/按序去重）后注入 assignees_<nodeKey>
+        assertEquals(List.of("U1", "U2"), variables.get(FlowableConstants.ASSIGNEES_VAR_PREFIX + "task_1"));
+        assertEquals(1, variables.size());
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldInjectFirstForSingleSelfSelect() {
+        // SINGLE 自选节点：单人直接注入，多人取首个并告警
+        FlowableNodeConfig singleOne = approvalNode("task_1");
+        singleOne.setAllowSelfSelect(1);
+        FlowableNodeConfig singleMulti = approvalNode("task_2");
+        singleMulti.setAllowSelfSelect(1);
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(singleOne, singleMulti));
+
+        Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", "U001",
+                Map.of("task_1", List.of("U1"), "task_2", List.of("U5", "U6")));
+
+        assertEquals("U1", variables.get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_1"));
+        assertEquals("U5", variables.get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_2"));
+        assertEquals(2, variables.size());
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldResolveByConfigWhenSelfSelectMapEmpty() {
+        // 空自选 map 直接返回不校验：允许自选的节点仍按节点配置解析
+        FlowableNodeConfig node = approvalNode("task_1");
+        node.setAllowSelfSelect(1);
+        node.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
+        node.setAssigneeValue("U5");
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(node));
+
+        Map<String, Object> variables = service.calculateAssigneeVariables("flow_1", "U001", Map.of());
+
+        assertEquals("U5", variables.get(FlowableConstants.ASSIGNEE_VAR_PREFIX + "task_1"));
+        assertEquals(1, variables.size());
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldApplyEmptyStrategyWhenSelfSelectAllowedButUnspecified() {
+        // task_1 允许自选但发起时未指定：仍按节点配置解析，解析为空走挂起策略中断；
+        // task_2 已指定自选，保证"map 非空但部分节点未指定"场景下未指定节点仍走配置解析
+        FlowableNodeConfig unspecified = approvalNode("task_1");
+        unspecified.setAllowSelfSelect(1);
+        unspecified.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
+        unspecified.setEmptyAssigneeStrategy(FlowableConstants.EMPTY_ASSIGNEE_STRATEGY_SUSPEND);
+        FlowableNodeConfig specified = approvalNode("task_2");
+        specified.setAllowSelfSelect(1);
+        specified.setAssigneeType(FlowableConstants.ASSIGNEE_TYPE_USER);
+        specified.setAssigneeValue("U9");
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(unspecified, specified));
+
+        ValidationException ex = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001", Map.of("task_2", List.of("U1"))));
+        assertTrue(ex.getMessage().contains("审批人为空，已按挂起策略中断"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldThrowWhenSelfSelectNodeNotAllowed() {
+        // 节点存在但 allowSelfSelect != 1：异常消息取节点名
+        FlowableNodeConfig node = approvalNode("task_1");
+        node.setNodeName("部门审批");
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(node));
+
+        ValidationException ex = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001", Map.of("task_1", List.of("U1"))));
+        assertTrue(ex.getMessage().contains("节点[部门审批]不允许发起人自选审批人"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldThrowWhenSelfSelectKeyMissingOrNotApproval() {
+        FlowableNodeConfig approval = approvalNode("task_1");
+        approval.setAllowSelfSelect(1);
+        FlowableNodeConfig cc = node(2L, "flow_1", 1, "cc_1", "抄送", NodeType.CC.name(), 1);
+        // 第一次调用：key 不存在于最新已发布版本；第二次调用：key 为抄送节点（非 APPROVAL）
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection()))
+                .thenReturn(List.of(approval), List.of(approval, cc));
+
+        // key 不存在：异常消息回退取 nodeKey 本身
+        ValidationException missingEx = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001", Map.of("task_x", List.of("U1"))));
+        assertTrue(missingEx.getMessage().contains("节点[task_x]不允许发起人自选审批人"));
+        // 非 APPROVAL 节点不在审批节点集合内，同样拒绝
+        ValidationException ccEx = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001", Map.of("cc_1", List.of("U1"))));
+        assertTrue(ccEx.getMessage().contains("节点[cc_1]不允许发起人自选审批人"));
+    }
+
+    @Test
+    void calculateAssigneeVariablesShouldThrowWhenSelfSelectListBlankAfterClean() {
+        FlowableNodeConfig node = approvalNode("task_1");
+        node.setAllowSelfSelect(1);
+        node.setNodeName("部门审批");
+        when(mapper.selectLatestPublishedByProcessCodes(anyCollection())).thenReturn(List.of(node));
+
+        // 全空白项清洗后为空
+        ValidationException blankEx = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001", Map.of("task_1", List.of("  ", ""))));
+        assertTrue(blankEx.getMessage().contains("节点[部门审批]自选审批人不能为空"));
+        // null 列表清洗后同样为空
+        Map<String, List<String>> nullList = new java.util.HashMap<>();
+        nullList.put("task_1", null);
+        ValidationException nullEx = assertThrows(ValidationException.class,
+                () -> service.calculateAssigneeVariables("flow_1", "U001", nullList));
+        assertTrue(nullEx.getMessage().contains("节点[部门审批]自选审批人不能为空"));
+    }
+
+    @Test
+    void buildNodeStrategiesShouldSendSingleForSelfSelectNodeWithoutAssignee() {
+        // 自选节点（allowSelfSelect=1）无静态审批人也下发 SINGLE，保证发起注入的审批人变量生效；
+        // 未允许自选且无静态审批人的节点仍跳过
+        FlowableNodeConfig selfSelect = approvalNode("task_1");
+        selfSelect.setAllowSelfSelect(1);
+        FlowableNodeConfig notSelfSelect = approvalNode("task_2");
+        notSelfSelect.setAllowSelfSelect(0);
+
+        List<DeployNodeStrategy> strategies = service.buildNodeStrategies(List.of(selfSelect, notSelfSelect));
+
+        assertEquals(1, strategies.size());
+        assertEquals("task_1", strategies.get(0).getNodeKey());
+        assertEquals("SINGLE", strategies.get(0).getStrategy());
     }
 
     private FlowableNodeConfig approvalNode(String nodeKey) {

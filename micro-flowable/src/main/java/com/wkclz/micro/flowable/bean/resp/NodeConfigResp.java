@@ -31,6 +31,8 @@ public class NodeConfigResp extends EntityResp {
     private String approveStrategy;
     @Schema(description = "会签通过比例（0~1，仅 COUNTERSIGN_RATIO 有效）")
     private java.math.BigDecimal approveRatio;
+    @Schema(description = "是否允许发起人自选审批人：0=否（默认）/1=是")
+    private Integer allowSelfSelect;
     @Schema(description = "表单字段权限 JSON")
     private String formFields;
     @Schema(description = "节点顺序")

@@ -44,6 +44,7 @@ public interface Route {
     String APPLY_SUBMIT = "/apply/submit";
     String APPLY_PAGE = "/apply/page";
     String APPLY_INFO = "/apply/info";
+    String APPLY_NODE_LIST = "/apply/node/list";
 
     // 业务端 - 任务
     String TASK_TODO_PAGE = "/task/todo/page";

@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
+import java.util.List;
 import java.util.Map;
 
 @Data
@@ -20,4 +21,6 @@ public class ApplyCreateReq {
     private String businessData;
     @Schema(description = "流程变量")
     private Map<String, Object> variables;
+    @Schema(description = "自选审批人（nodeKey → 审批人用户编码列表，仅对 allowSelfSelect=1 的审批节点生效）")
+    private Map<String, List<String>> nodeAssignees;
 }

@@ -197,6 +197,7 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             copy.setEmptyAssigneeStrategy(node.getEmptyAssigneeStrategy());
             copy.setApproveStrategy(node.getApproveStrategy());
             copy.setApproveRatio(node.getApproveRatio());
+            copy.setAllowSelfSelect(node.getAllowSelfSelect());
             copy.setFormFields(node.getFormFields());
             copy.setOrderNum(node.getOrderNum());
             copy.setSort(0);
@@ -224,7 +225,8 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
     /**
      * 部署时组装节点策略列表（传 sh-flowable-server 改写部署副本 BPMN 多实例配置）：
      * 多实例策略节点带策略与比例；SINGLE/未配置节点仅在审批人可解析时下发 SINGLE（改写单值 assignee 表达式）——
-     * 静态可解析（USER 非空值/STARTER）或动态类型（ROLE/DEPT/LEADER/MULTI_LEADER）且业务系统已实现 FlowableOrgSpi；
+     * 静态可解析（USER 非空值/STARTER）、动态类型（ROLE/DEPT/LEADER/MULTI_LEADER）且业务系统已实现 FlowableOrgSpi，
+     * 或自选节点（allowSelfSelect=1，无静态审批人也下发，保证发起注入的审批人变量生效）；
      * 非 APPROVAL 节点跳过
      */
     public List<DeployNodeStrategy> buildNodeStrategies(List<FlowableNodeConfig> nodes) {
@@ -238,7 +240,7 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             if (node.getApproveStrategy() != null && ApproveStrategy.valueOf(node.getApproveStrategy()).isMultiInstance()) {
                 strategy.setStrategy(node.getApproveStrategy());
                 strategy.setRatio(node.getApproveRatio());
-            } else if (isAssigneeResolvable(node) || isDynamicResolvableBySpi(node)) {
+            } else if (isAssigneeResolvable(node) || isDynamicResolvableBySpi(node) || isSelfSelectNode(node)) {
                 strategy.setStrategy(DeployNodeStrategy.STRATEGY_SINGLE);
             } else {
                 continue;
@@ -255,11 +257,27 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
      * ROLE/DEPT/LEADER/MULTI_LEADER/SCRIPT 经 FlowableOrgSpi 动态解析）；SINGLE 节点在审批人可解析时注入 assignee_<nodeKey> 单值（多人配置取首个）。
      * 解析为空时按空审批人策略处理：SKIP 跳过（默认）/TO_ADMIN 转管理员（SPI getAdminUsers）/SUSPEND 中断发起；
      * 动态类型在业务系统未实现 FlowableOrgSpi 时抛"暂不支持"，中断发起并提示
-     * 变量名与部署改写表达式配对（FlowableConstants.ASSIGNEE(S)_VAR_PREFIX）
+     * 变量名与部署改写表达式配对（FlowableConstants.ASSIGNEE(S)_VAR_PREFIX）。
+     * 无自选参数，委托 {@link #calculateAssigneeVariables(String, String, Map)}
      */
     public Map<String, Object> calculateAssigneeVariables(String processCode, String startUserId) {
-        log.info("解析发起审批人变量: processCode={}, startUserId={}", processCode, startUserId);
+        return calculateAssigneeVariables(processCode, startUserId, null);
+    }
+
+    /**
+     * 发起时按最新已发布版本节点配置解析审批人并生成引擎变量（支持发起人自选审批人）：
+     * selfSelectAssignees（nodeKey → 审批人用户编码列表）仅对 allowSelfSelect=1 的 APPROVAL 节点生效——
+     * 多实例节点注入 assignees_<nodeKey> 列表、SINGLE 节点注入 assignee_<nodeKey> 单值（多人取首个并告警），
+     * 自选节点跳过节点配置解析与空审批人策略；允许自选但未指定的节点仍按 assigneeType 配置解析，解析为空走空审批人策略；
+     * 校验前置：任意 key 不存在/非 APPROVAL/未允许自选 → 抛 ValidationException「节点[xx]不允许发起人自选审批人」，
+     * 自选列表清洗（trim/去空白/去重）后为空 → 抛 ValidationException「节点[xx]自选审批人不能为空」；
+     * 变量名与部署改写表达式配对（FlowableConstants.ASSIGNEE(S)_VAR_PREFIX）
+     */
+    public Map<String, Object> calculateAssigneeVariables(String processCode, String startUserId, Map<String, List<String>> selfSelectAssignees) {
+        log.info("解析发起审批人变量: processCode={}, startUserId={}, selfSelectNodes={}",
+                processCode, startUserId, selfSelectAssignees == null ? 0 : selfSelectAssignees.size());
         List<FlowableNodeConfig> nodes = selectLatestPublishedByProcessCodes(List.of(processCode));
+        validateSelfSelectAssignees(selfSelectAssignees, nodes);
         Map<String, Object> variables = new LinkedHashMap<>();
         for (FlowableNodeConfig node : nodes) {
             if (!NodeType.APPROVAL.name().equals(node.getNodeType())) {
@@ -267,6 +285,20 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             }
             boolean multiInstance = node.getApproveStrategy() != null
                     && ApproveStrategy.valueOf(node.getApproveStrategy()).isMultiInstance();
+            // 发起人自选：前置校验已保证该节点允许自选，清洗后直接注入，不走节点配置解析与空审批人策略
+            if (selfSelectAssignees != null && selfSelectAssignees.containsKey(node.getNodeKey())) {
+                List<String> selfSelected = cleanSelfSelectAssignees(node, selfSelectAssignees.get(node.getNodeKey()));
+                if (multiInstance) {
+                    variables.put(FlowableConstants.ASSIGNEES_VAR_PREFIX + node.getNodeKey(), selfSelected);
+                } else {
+                    if (selfSelected.size() > 1) {
+                        log.warn("单审批人节点自选多人，仅取首个: processCode={}, nodeKey={}, total={}",
+                                processCode, node.getNodeKey(), selfSelected.size());
+                    }
+                    variables.put(FlowableConstants.ASSIGNEE_VAR_PREFIX + node.getNodeKey(), selfSelected.getFirst());
+                }
+                continue;
+            }
             List<String> assignees = resolveAssignees(node, processCode, startUserId);
             if (assignees.isEmpty()) {
                 assignees = applyEmptyAssigneeStrategy(node, processCode);
@@ -286,6 +318,41 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
         }
         log.info("解析发起审批人变量完成: processCode={}, variables={}", processCode, variables.size());
         return variables;
+    }
+
+    /**
+     * 自选审批人前置校验：key 必须命中最新已发布版本中「allowSelfSelect=1 的 APPROVAL 节点」，
+     * 节点不存在/非 APPROVAL/未允许自选均抛业务异常（不静默忽略），避免节点遍历遗漏非法 key
+     */
+    private void validateSelfSelectAssignees(Map<String, List<String>> selfSelectAssignees, List<FlowableNodeConfig> nodes) {
+        if (selfSelectAssignees == null || selfSelectAssignees.isEmpty()) {
+            return;
+        }
+        Map<String, FlowableNodeConfig> approvalNodes = nodes.stream()
+                .filter(n -> NodeType.APPROVAL.name().equals(n.getNodeType()) && n.getNodeKey() != null)
+                .collect(Collectors.toMap(FlowableNodeConfig::getNodeKey, n -> n, (a, b) -> a));
+        for (String nodeKey : selfSelectAssignees.keySet()) {
+            FlowableNodeConfig node = approvalNodes.get(nodeKey);
+            if (node == null || !isSelfSelectNode(node)) {
+                log.warn("自选审批人节点校验失败: nodeKey={}, allowSelfSelect={}",
+                        nodeKey, node == null ? null : node.getAllowSelfSelect());
+                throw ValidationException.of("节点[" + (node == null ? nodeKey : node.getNodeName()) + "]不允许发起人自选审批人");
+            }
+        }
+    }
+
+    /** 自选审批人列表清洗：trim、过滤空白、按序去重，清洗后为空抛业务异常 */
+    private List<String> cleanSelfSelectAssignees(FlowableNodeConfig node, List<String> rawAssignees) {
+        List<String> cleaned = rawAssignees == null ? List.of() : rawAssignees.stream()
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .distinct()
+                .toList();
+        if (cleaned.isEmpty()) {
+            log.warn("自选审批人列表清洗后为空: nodeKey={}", node.getNodeKey());
+            throw ValidationException.of("节点[" + node.getNodeName() + "]自选审批人不能为空");
+        }
+        return cleaned;
     }
 
     /** 空审批人策略处理（解析结果为空时）：TO_ADMIN 转管理员、SUSPEND 中断发起、SKIP（默认）跳过 */
@@ -319,6 +386,11 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
         return (FlowableConstants.ASSIGNEE_TYPE_USER.equals(node.getAssigneeType())
                 && node.getAssigneeValue() != null && !node.getAssigneeValue().isEmpty())
                 || FlowableConstants.ASSIGNEE_TYPE_STARTER.equals(node.getAssigneeType());
+    }
+
+    /** 自选节点（allowSelfSelect=1）：无静态审批人也可下发 SINGLE 策略，发起注入的审批人变量才能生效 */
+    private boolean isSelfSelectNode(FlowableNodeConfig node) {
+        return node.getAllowSelfSelect() != null && node.getAllowSelfSelect() == 1;
     }
 
     /** 动态审批人类型（ROLE/DEPT/LEADER/MULTI_LEADER/SCRIPT）：解析依赖业务系统实现 FlowableOrgSpi */

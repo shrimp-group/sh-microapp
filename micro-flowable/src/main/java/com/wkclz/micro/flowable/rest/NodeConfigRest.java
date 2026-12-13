@@ -92,6 +92,7 @@ public class NodeConfigRest {
             update.setApproveStrategy(req.getApproveStrategy());
         }
         if (req.getApproveRatio() != null) { update.setApproveRatio(req.getApproveRatio()); }
+        if (req.getAllowSelfSelect() != null) { update.setAllowSelfSelect(req.getAllowSelfSelect() != 0 ? 1 : 0); }
         if (req.getFormFields() != null) { update.setFormFields(req.getFormFields()); }
         int rows = nodeConfigService.updateByIdSelective(update);
         if (rows == 0) {

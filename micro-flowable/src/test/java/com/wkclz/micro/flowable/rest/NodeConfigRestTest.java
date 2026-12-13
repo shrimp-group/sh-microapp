@@ -12,6 +12,7 @@ import com.wkclz.micro.flowable.service.FlowableProcessVersionService;
 import com.wkclz.web.bean.IdReq;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -23,13 +24,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
  * 节点配置 REST 单元测试（mock Service）
  * 覆盖：列表（显式版本/缺省草稿优先/缺省最新已发布/无版本空列表）、详情（缺失抛错）、
- * 修改（缺失抛错/乐观锁冲突抛错/字段非空才更新）
+ * 修改（缺失抛错/乐观锁冲突抛错/字段非空才更新/自选开关归一化写入与 null 不更新）
  */
 @ExtendWith(MockitoExtension.class)
 class NodeConfigRestTest {
@@ -161,7 +163,40 @@ class NodeConfigRestTest {
                         && "{}".equals(u.getFormFields())
                         && "COUNTERSIGN_RATIO".equals(u.getApproveStrategy())
                         && new java.math.BigDecimal("0.5").compareTo(u.getApproveRatio()) == 0
+                        // 未传自选开关时不更新
+                        && u.getAllowSelfSelect() == null
                         && Integer.valueOf(2).equals(u.getVersion())));
+    }
+
+    @Test
+    void updateShouldNormalizeAllowSelfSelect() {
+        when(nodeConfigService.selectById(1L)).thenReturn(new FlowableNodeConfig());
+        when(nodeConfigService.updateByIdSelective(any(FlowableNodeConfig.class))).thenReturn(1);
+
+        // 1 → 1
+        NodeUpdateReq onReq = new NodeUpdateReq();
+        onReq.setId(1L);
+        onReq.setVersion(2);
+        onReq.setAllowSelfSelect(1);
+        assertEquals(1, rest.update(onReq).getData());
+        // 2 → 归一化为 1
+        NodeUpdateReq abnormalReq = new NodeUpdateReq();
+        abnormalReq.setId(1L);
+        abnormalReq.setVersion(2);
+        abnormalReq.setAllowSelfSelect(2);
+        assertEquals(1, rest.update(abnormalReq).getData());
+        // 0 → 0
+        NodeUpdateReq offReq = new NodeUpdateReq();
+        offReq.setId(1L);
+        offReq.setVersion(2);
+        offReq.setAllowSelfSelect(0);
+        assertEquals(1, rest.update(offReq).getData());
+
+        ArgumentCaptor<FlowableNodeConfig> captor = ArgumentCaptor.forClass(FlowableNodeConfig.class);
+        verify(nodeConfigService, times(3)).updateByIdSelective(captor.capture());
+        assertEquals(Integer.valueOf(1), captor.getAllValues().get(0).getAllowSelfSelect());
+        assertEquals(Integer.valueOf(1), captor.getAllValues().get(1).getAllowSelfSelect());
+        assertEquals(Integer.valueOf(0), captor.getAllValues().get(2).getAllowSelfSelect());
     }
 
     @Test

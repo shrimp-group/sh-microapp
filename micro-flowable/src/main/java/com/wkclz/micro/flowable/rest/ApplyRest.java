@@ -17,10 +17,13 @@ import com.wkclz.micro.flowable.bean.entity.FlowableProcess;
 import com.wkclz.micro.flowable.bean.constant.FlowableConstants;
 import com.wkclz.micro.flowable.bean.enums.ApplyStatus;
 import com.wkclz.micro.flowable.bean.enums.ApprovalAction;
+import com.wkclz.micro.flowable.bean.enums.NodeType;
 import com.wkclz.micro.flowable.bean.req.ApplyCreateReq;
 import com.wkclz.micro.flowable.bean.req.ApplyPageReq;
+import com.wkclz.micro.flowable.bean.req.ApplySubmitReq;
 import com.wkclz.micro.flowable.bean.resp.ApplyCreateResp;
 import com.wkclz.micro.flowable.bean.resp.ApplyInfoResp;
+import com.wkclz.micro.flowable.bean.resp.ApplyNodeResp;
 import com.wkclz.micro.flowable.bean.resp.ApplyPageResp;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
@@ -89,7 +92,7 @@ public class ApplyRest {
         ProcessStartReq startReq = new ProcessStartReq();
         startReq.setDefinitionKey(process.getProcessCode());
         startReq.setBusinessKey(applyCode);
-        startReq.setVariables(mergeAssigneeVariables(req.getVariables(), process.getProcessCode(), userCode));
+        startReq.setVariables(mergeAssigneeVariables(req.getVariables(), process.getProcessCode(), userCode, req.getNodeAssignees()));
 
         R<ProcessInstanceResp> result = flowableClient.getInstance().start(startReq);
 
@@ -131,6 +134,23 @@ public class ApplyRest {
         return R.ok(resp);
     }
 
+    @Operation(summary = "6.流程申请-自选节点列表", description = "查询最新已发布版本的审批节点及是否允许发起人自选，供发起页渲染自选审批人选择器")
+    @GetMapping(Route.APPLY_NODE_LIST)
+    public R<List<ApplyNodeResp>> selfSelectNodes(@RequestParam String designCode) {
+        log.info("查询自选节点列表: designCode={}", designCode);
+        List<ApplyNodeResp> respList = nodeConfigService.selectLatestPublishedByProcessCodes(List.of(designCode)).stream()
+                .filter(node -> NodeType.APPROVAL.name().equals(node.getNodeType()))
+                .map(node -> {
+                    ApplyNodeResp resp = new ApplyNodeResp();
+                    resp.setNodeKey(node.getNodeKey());
+                    resp.setNodeName(node.getNodeName());
+                    resp.setAllowSelfSelect(node.getAllowSelfSelect());
+                    return resp;
+                })
+                .toList();
+        return R.ok(respList);
+    }
+
     @Operation(summary = "4.流程申请-存草稿")
     @PostMapping(Route.APPLY_CREATE_DRAFT)
     public R<ApplyCreateResp> createDraft(@Valid @RequestBody ApplyCreateReq req) {
@@ -148,9 +168,10 @@ public class ApplyRest {
     @Operation(summary = "5.流程申请-草稿提交")
     @PostMapping(Route.APPLY_SUBMIT)
     @Transactional(rollbackFor = Exception.class)
-    public R<ApplyCreateResp> submit(@Valid @RequestBody IdReq req) {
+    public R<ApplyCreateResp> submit(@Valid @RequestBody ApplySubmitReq req) {
         String userCode = IdentityContext.getUserCode();
-        log.info("提交申请草稿: id={}, user={}", req.getId(), userCode);
+        log.info("提交申请草稿: id={}, user={}, selfSelectNodes={}", req.getId(), userCode,
+                req.getNodeAssignees() == null ? 0 : req.getNodeAssignees().keySet());
         FlowableApply apply = applyService.selectById(req.getId());
         if (apply == null) {
             throw ValidationException.of("申请单不存在");
@@ -171,7 +192,7 @@ public class ApplyRest {
         ProcessStartReq startReq = new ProcessStartReq();
         startReq.setDefinitionKey(process.getProcessCode());
         startReq.setBusinessKey(apply.getApplyCode());
-        startReq.setVariables(mergeAssigneeVariables(null, process.getProcessCode(), userCode));
+        startReq.setVariables(mergeAssigneeVariables(null, process.getProcessCode(), userCode, req.getNodeAssignees()));
         R<ProcessInstanceResp> result = flowableClient.getInstance().start(startReq);
         FlowableApply update = new FlowableApply();
         update.setId(apply.getId());
@@ -189,10 +210,14 @@ public class ApplyRest {
         return R.ok(resp);
     }
 
-    /** 合并业务变量与按节点配置解析的审批人变量（assignee_/assignees_ 前缀，冲突时审批人变量生效） */
-    private Map<String, Object> mergeAssigneeVariables(Map<String, Object> bizVariables, String processCode, String userCode) {
+    /**
+     * 合并业务变量与按节点配置解析的审批人变量（assignee_/assignees_ 前缀，冲突时审批人变量生效）；
+     * selfSelectAssignees 为发起人自选审批人（nodeKey → 用户编码列表），仅对 allowSelfSelect=1 的审批节点生效
+     */
+    private Map<String, Object> mergeAssigneeVariables(Map<String, Object> bizVariables, String processCode, String userCode,
+                                                       Map<String, List<String>> selfSelectAssignees) {
         Map<String, Object> variables = bizVariables == null ? new java.util.LinkedHashMap<>() : new java.util.LinkedHashMap<>(bizVariables);
-        variables.putAll(nodeConfigService.calculateAssigneeVariables(processCode, userCode));
+        variables.putAll(nodeConfigService.calculateAssigneeVariables(processCode, userCode, selfSelectAssignees));
         return variables;
     }
 
