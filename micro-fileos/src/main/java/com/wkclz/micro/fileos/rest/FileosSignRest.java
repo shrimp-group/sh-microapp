@@ -12,14 +12,14 @@ import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.RequestBody;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
-@RestController
-@RequestMapping(Route.PREFIX)
+// @RestController
+// @RequestMapping(Route.PREFIX)
 @Tag(name = "文件签名")
 @Validated
 public class FileosSignRest {
@@ -27,7 +27,7 @@ public class FileosSignRest {
     @Autowired
     private FileosSignApi fileosSignApi;
 
-    @GetMapping(Route.SIGN_URL)
+    // @GetMapping(Route.SIGN_URL)
     @Operation(summary = "生成签名URL")
     public R<SignUrlResp> signUrl(@Valid SignUrlReq req) {
         log.info("生成签名URL, req={}", req);
@@ -42,7 +42,7 @@ public class FileosSignRest {
         return R.ok(resp);
     }
 
-    @PostMapping(Route.SIGN_URLS)
+    // @PostMapping(Route.SIGN_URLS)
     @Operation(summary = "批量生成签名URL")
     public R<List<SignUrlResp>> signUrls(@Valid @RequestBody SignUrlsReq req) {
         log.info("批量生成签名URL, req={}", req);
