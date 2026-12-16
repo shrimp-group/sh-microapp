@@ -39,7 +39,7 @@ public class DagMetaRest {
                 HandlerInfoResp resp = new HandlerInfoResp();
                 resp.setCode(h.nodeCode());
                 resp.setName(h.nodeName());
-                resp.setCategory(h.category().name());
+                resp.setCategory(h.category());
                 resp.setParamSchema(h.paramSchema());
                 return resp;
             })

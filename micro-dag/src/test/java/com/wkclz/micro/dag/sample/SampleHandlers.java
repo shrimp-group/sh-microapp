@@ -18,6 +18,8 @@ public class SampleHandlers {
     public static class FetchHandler implements NodeHandler {
         public String nodeCode() { return "sample-fetch"; }
         public String nodeName() { return "样例-数据拉取"; }
+        // 自定义中文分类：设计器分组展示用（保留值 SYSTEM/DEMO 之外可自由命名）
+        public String category() { return "数据示例"; }
 
         public NodeResult execute(NodeContext ctx) throws Exception {
             log.info("sample-fetch execute attempt={} params={}", ctx.getAttempt(), ctx.inputParams());

@@ -31,7 +31,7 @@ Mapper           DagProcessMapper / DagProcessVersionMapper / DagNodeMapper
 **核心设计：**
 - 状态推进双通道：完成事件即时回调 + 轮询兜底，汇合于 DB CAS，天然幂等
 - 分布式对等：无中心节点，多实例部署靠 CAS 领取 + 租约（lease_expire_time）故障转移
-- 节点分类：SYSTEM（内置永久生效）/ DEMO（dag.demo-enabled 控制）/ BUSINESS（业务接入默认）
+- 节点分类：SYSTEM（内置永久生效）/ DEMO（dag.demo-enabled 控制）；业务节点返回自定义分类名（支持中文），空串归【默认分类】，仅用于设计器展示与筛选，不参与运行逻辑
 
 ## 数据实体（7 个，表定义见 sql/dag_init.sql）
 
@@ -50,6 +50,7 @@ Mapper           DagProcessMapper / DagProcessVersionMapper / DagNodeMapper
 @Component
 public class DataFetchHandler implements NodeHandler {
     public String nodeCode() { return "fetch"; }
+    public String category() { return "数据接入"; }
     public NodeResult execute(NodeContext ctx) throws Exception {
         ctx.checkInterrupted(); // 长任务周期性检查协作式中断
         // 前置未满足：return NodeResult.notReady(Map.of("msg", "上游数据未落库"));
@@ -61,6 +62,7 @@ public class DataFetchHandler implements NodeHandler {
 
 - `NodeResult.ok/fail/notReady` 三种语义：fail 显式失败（output 含 String msg 键时作为失败消息）；notReady 复用失败重试链路（RETRYING + 退避），attempt 耗尽转 FAILED
 - 可选 `paramSchema()` 声明参数定义（NodeParamDef：key/label/type/必填/requiredWhen/范围/选项），设计器按定义渲染参数表单，DagValidator 保存与发布时按定义校验
+- 可选 `category()` 返回分类名：保留值 SYSTEM/DEMO（系统节点永久生效，demo 节点受 dag.demo-enabled 开关限制）；业务节点自定义分类名（支持中文），空串归【默认分类】；仅用于设计器展示与筛选，不参与运行逻辑
 - 建表脚本 `sql/dag_init.sql`；演示流程 `sql/dag_demo.sql`（14 条，dag_code 前缀 dag_demo_，配合 `dag.demo-enabled=true`）
 
 ## REST API 端点（前缀 /micro-dag，共 20 个）

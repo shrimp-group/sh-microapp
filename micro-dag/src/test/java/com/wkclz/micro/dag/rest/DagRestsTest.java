@@ -8,7 +8,6 @@ import com.wkclz.micro.dag.api.NodeHandlerRegistry;
 import com.wkclz.micro.dag.api.NodeResult;
 import com.wkclz.micro.dag.bean.dto.NodeParamDef;
 import com.wkclz.micro.dag.bean.entity.DagProcess;
-import com.wkclz.micro.dag.bean.enums.NodeCategory;
 import com.wkclz.micro.dag.bean.req.ExpressionPreviewReq;
 import com.wkclz.micro.dag.bean.req.InstancePageReq;
 import com.wkclz.micro.dag.bean.req.LaunchReq;
@@ -171,13 +170,30 @@ class DagRestsTest {
     @Test
     void metaRest_handlerList_mapsHandlerInfo() {
         NodeHandlerRegistry registry = new NodeHandlerRegistry();
-        NodeHandler handler = new NodeHandler() {
+        NodeHandler systemHandler = new NodeHandler() {
             @Override
-            public String nodeCode() { return "h-x"; }
+            public String nodeCode() { return "h-system"; }
+            @Override
+            public String category() { return "SYSTEM"; }
+            @Override
+            public NodeResult execute(NodeContext ctx) { return NodeResult.ok(); }
+        };
+        NodeHandler demoHandler = new NodeHandler() {
+            @Override
+            public String nodeCode() { return "h-demo"; }
+            @Override
+            public String category() { return "DEMO"; }
+            @Override
+            public NodeResult execute(NodeContext ctx) { return NodeResult.ok(); }
+        };
+        NodeHandler customHandler = new NodeHandler() {
+            @Override
+            public String nodeCode() { return "h-custom"; }
             @Override
             public String nodeName() { return "节点X"; }
+            // 自定义中文分类：原样下发，供设计器分组展示
             @Override
-            public NodeCategory category() { return NodeCategory.BUSINESS; }
+            public String category() { return "数据示例"; }
             @Override
             public NodeResult execute(NodeContext ctx) { return NodeResult.ok(); }
             @Override
@@ -185,7 +201,15 @@ class DagRestsTest {
                 return List.of(NodeParamDef.of("k", "键", com.wkclz.micro.dag.bean.enums.NodeParamType.TEXT));
             }
         };
-        ReflectionTestUtils.setField(registry, "handlerList", List.of(handler));
+        // 未覆写 category：默认空串（默认分类）
+        NodeHandler defaultHandler = new NodeHandler() {
+            @Override
+            public String nodeCode() { return "h-default"; }
+            @Override
+            public NodeResult execute(NodeContext ctx) { return NodeResult.ok(); }
+        };
+        ReflectionTestUtils.setField(registry, "handlerList",
+            List.of(systemHandler, demoHandler, customHandler, defaultHandler));
         registry.init();
 
         DagMetaRest rest = new DagMetaRest();
@@ -194,12 +218,23 @@ class DagRestsTest {
 
         R<List<HandlerInfoResp>> resp = rest.handlerList();
 
-        assertEquals(1, resp.getData().size());
-        HandlerInfoResp info = resp.getData().get(0);
-        assertEquals("h-x", info.getCode());
-        assertEquals("节点X", info.getName());
-        assertEquals("BUSINESS", info.getCategory());
-        assertEquals(1, info.getParamSchema().size());
+        assertEquals(4, resp.getData().size());
+        // 保留值 SYSTEM/DEMO 原样下发
+        assertEquals("SYSTEM", byCode(resp.getData(), "h-system").getCategory());
+        assertEquals("DEMO", byCode(resp.getData(), "h-demo").getCategory());
+        // 自定义中文分类原样下发
+        assertEquals("数据示例", byCode(resp.getData(), "h-custom").getCategory());
+        // 未覆写时默认空串下发
+        assertEquals("", byCode(resp.getData(), "h-default").getCategory());
+        // 其余字段映射：nodeName 默认取 nodeCode、paramSchema 透传
+        assertEquals("节点X", byCode(resp.getData(), "h-custom").getName());
+        assertEquals(1, byCode(resp.getData(), "h-custom").getParamSchema().size());
+        assertEquals("h-default", byCode(resp.getData(), "h-default").getName());
+    }
+
+    /** registry 底层为 HashMap，all() 顺序不保证，按 code 定位 */
+    private static HandlerInfoResp byCode(List<HandlerInfoResp> list, String code) {
+        return list.stream().filter(i -> i.getCode().equals(code)).findFirst().orElseThrow();
     }
 
     @Test

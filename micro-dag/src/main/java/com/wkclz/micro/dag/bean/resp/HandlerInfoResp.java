@@ -16,7 +16,7 @@ public class HandlerInfoResp {
     @Schema(description = "handler 名称")
     private String name;
 
-    @Schema(description = "节点分类 SYSTEM/DEMO/BUSINESS")
+    @Schema(description = "节点分类：保留值 SYSTEM/DEMO，业务自定义分类名（支持中文），空串=默认分类")
     private String category;
 
     @Schema(description = "参数定义列表（前端按此渲染参数表单，空=未声明）")

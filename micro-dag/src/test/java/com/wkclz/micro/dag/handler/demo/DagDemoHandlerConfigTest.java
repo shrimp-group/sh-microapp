@@ -29,6 +29,6 @@ class DagDemoHandlerConfigTest {
         ScriptExecHandler handler = config.scriptExecHandler();
 
         assertEquals("demo-script-exec", handler.nodeCode());
-        assertEquals(NodeCategory.DEMO, handler.category());
+        assertEquals(NodeCategory.DEMO.name(), handler.category());
     }
 }

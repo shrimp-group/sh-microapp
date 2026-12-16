@@ -65,7 +65,7 @@ class SystemHandlersTest {
         SystemStartHandler handler = new SystemStartHandler();
         assertEquals(SystemHandler.START.getCode(), handler.nodeCode());
         assertEquals("系统-开始节点", handler.nodeName());
-        assertEquals(NodeCategory.SYSTEM, handler.category());
+        assertEquals(NodeCategory.SYSTEM.name(), handler.category());
         NodeResult result = handler.execute(ctx("{\"a\":1,\"b\":\"x\"}", null));
         assertEquals(Map.of("a", 1, "b", "x"), result.getOutput());
     }
@@ -77,7 +77,7 @@ class SystemHandlersTest {
         SystemEndHandler handler = new SystemEndHandler();
         assertEquals(SystemHandler.END.getCode(), handler.nodeCode());
         assertEquals("系统-结束节点", handler.nodeName());
-        assertEquals(NodeCategory.SYSTEM, handler.category());
+        assertEquals(NodeCategory.SYSTEM.name(), handler.category());
         NodeResult result = handler.execute(ctx("{\"a\":1}", null));
         assertEquals(Map.of(), result.getOutput());
     }
@@ -89,7 +89,7 @@ class SystemHandlersTest {
         SystemBranchHandler handler = branchHandler();
         assertEquals(SystemHandler.BRANCH.getCode(), handler.nodeCode());
         assertEquals("系统-分支节点", handler.nodeName());
-        assertEquals(NodeCategory.SYSTEM, handler.category());
+        assertEquals(NodeCategory.SYSTEM.name(), handler.category());
         String json = "{\"amount\":120,\"branches\":{\"node-a\":\"${ctx.amount} > 100\",\"node-b\":\"${ctx.amount} > 200\"}}";
         NodeResult result = handler.execute(ctx(json, null));
         Map<String, Object> output = result.getOutput();
@@ -125,7 +125,7 @@ class SystemHandlersTest {
         SystemTimerHandler handler = new SystemTimerHandler();
         assertEquals(SystemHandler.TIMER.getCode(), handler.nodeCode());
         assertEquals("系统-定时器", handler.nodeName());
-        assertEquals(NodeCategory.SYSTEM, handler.category());
+        assertEquals(NodeCategory.SYSTEM.name(), handler.category());
         long start = System.currentTimeMillis();
         NodeResult result = handler.execute(ctx("{\"delayMinutes\":0,\"delaySeconds\":1}", null));
         assertTrue(System.currentTimeMillis() - start >= 900);

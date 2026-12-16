@@ -25,7 +25,7 @@ class DemoFailHandlerTest {
     void failWithinFailTimes() {
         DemoFailHandler handler = new DemoFailHandler();
         assertEquals("demo-fail", handler.nodeCode());
-        assertEquals(NodeCategory.DEMO, handler.category());
+        assertEquals(NodeCategory.DEMO.name(), handler.category());
         NodeResult r0 = handler.execute(ctx("it-1", 0, "{\"failTimes\":2,\"msg\":\"boom\"}"));
         assertFalse(r0.isSuccess());
         assertEquals(0, r0.getOutput().get("attempt"));

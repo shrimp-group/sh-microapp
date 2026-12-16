@@ -1,7 +1,6 @@
 package com.wkclz.micro.dag.api;
 
 import com.wkclz.micro.dag.bean.dto.NodeParamDef;
-import com.wkclz.micro.dag.bean.enums.NodeCategory;
 
 import java.util.List;
 
@@ -18,9 +17,9 @@ public interface NodeHandler {
         return nodeCode();
     }
 
-    /** 节点分类：系统节点永久生效，demo 节点受 dag.demo-enabled 限制，业务节点默认 BUSINESS */
-    default NodeCategory category() {
-        return NodeCategory.BUSINESS;
+    /** 节点分类，保留值 SYSTEM/DEMO（系统节点永久生效，demo 节点受 dag.demo-enabled 开关限制），业务节点自定义分类名（支持中文），空串归【默认分类】；仅用于设计器展示与筛选，不参与运行逻辑 */
+    default String category() {
+        return "";
     }
 
     /**

@@ -32,8 +32,8 @@ public class DemoFailHandler implements NodeHandler {
     }
 
     @Override
-    public NodeCategory category() {
-        return NodeCategory.DEMO;
+    public String category() {
+        return NodeCategory.DEMO.name();
     }
 
     @Override

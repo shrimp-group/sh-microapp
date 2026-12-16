@@ -4,7 +4,7 @@
 
 嵌入式轻量分布式 DAG 编排引擎：流程定义/发布、实例发起、分布式对等调度（CAS 领取 + 租约故障转移）、
 失败自动重试（FIXED/EXPONENTIAL 退避）、人工干预治理（中断/改参/跳过/重置/重跑/从节点重跑/终止）、
-重跑清理钩子、唯一跟踪编码回填、自研分支表达式引擎、节点分类（SYSTEM/DEMO/BUSINESS）、
+重跑清理钩子、唯一跟踪编码回填、自研分支表达式引擎、节点分类（保留值 SYSTEM/DEMO，业务自定义分类名）、
 系统节点 handler 化（开始/结束/分支/定时器）、开始节点时间驱动（cron 定时自动发起实例）。
 
 ## 业务方接入
@@ -18,13 +18,14 @@
 </dependency>
 ```
 
-2. 实现 NodeHandler 并注册为 Spring Bean（默认分类 BUSINESS，无需额外标注；demo handler 标 DEMO，
-   系统 handler 标 SYSTEM）：
+2. 实现 NodeHandler 并注册为 Spring Bean（demo handler 标 DEMO，系统 handler 标 SYSTEM，
+   业务节点返回自定义分类名；分类语义：保留值 SYSTEM/DEMO，空串归【默认分类】，仅用于设计器展示与筛选，不参与运行逻辑）：
 
 ```java
 @Component
 public class DataFetchHandler implements NodeHandler {
     public String nodeCode() { return "fetch"; }
+    public String category() { return "数据接入"; }
     public NodeResult execute(NodeContext ctx) throws Exception {
         ctx.checkInterrupted(); // 长任务周期性检查协作式中断
         // 前置未满足：return NodeResult.notReady(Map.of("msg", "上游数据未落库"));
@@ -111,7 +112,7 @@ GraalJS 依赖为 optional，classpath 缺失时 `demo-script-exec` 自动跳过
 - 失败等待：节点 FAILED/MANUAL_STOPPED 后下游保持 PENDING 等待，实例在无在途节点（RUNNING/RETRYING）时置 FAILED；人工 rerun / rerun-from 恢复后下游继续推进
 - 跳过补救：skip 非运行态节点 → 下游闭包内凭级联原因（上游分支条件不满足）识别被连锁 SKIPPED 的节点重置 PENDING 重新调度（跳过视为上游满足，下游继续执行），FAILED 实例回 RUNNING；人工跳过的下游节点不受影响。注意 SKIPPED 上游 satisfiesDownstream=true，实例 RUNNING 时手动 skip PENDING 节点本就不级联
 - 特殊节点直达：仅 START/END/BRANCH 且 handler 为空（存量兼容）领取后直达成功；有 handler 一律走 worker
-- 节点分类：SYSTEM 永久生效 / DEMO 受 dag.demo-enabled 限制 / BUSINESS 业务接入默认
+- 节点分类：保留值 SYSTEM 永久生效 / DEMO 受 dag.demo-enabled 限制；业务节点自定义分类名（支持中文），空串归【默认分类】，仅用于设计器展示与筛选，不参与运行逻辑
 - 清理钩子：重跑目标 attempt > 0 → cleanup_flag=1 → 执行前先调 handler.cleanup
 - 显式失败：handler 返回 NodeResult.fail(output) → 派发 FAIL（output 含 String 类型 msg 键时作为失败消息；output 写入 output_json，RETRYING/FAILED 均写）
 - 未就绪：handler 返回 NodeResult.notReady(output) → 派发 NOT_READY 事件并复用失败重试链路（RETRYING + FIXED/EXPONENTIAL 退避），attempt 耗尽转 FAILED；output 含 String msg 键时作为未就绪原因写入 error_msg

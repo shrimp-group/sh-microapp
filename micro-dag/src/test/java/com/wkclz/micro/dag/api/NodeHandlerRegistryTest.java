@@ -1,7 +1,6 @@
 package com.wkclz.micro.dag.api;
 
 import com.wkclz.core.exception.ValidationException;
-import com.wkclz.micro.dag.bean.enums.NodeCategory;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -47,8 +46,9 @@ class NodeHandlerRegistryTest {
     }
 
     @Test
-    void category_defaultsToBusiness() {
-        assertEquals(NodeCategory.BUSINESS, new DummyHandler("a").category());
+    void category_defaultsToEmpty() {
+        // 未覆写 category：默认空串（默认分类）
+        assertEquals("", new DummyHandler("a").category());
     }
 
     @Test

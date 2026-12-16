@@ -28,11 +28,11 @@ class DemoHandlersTest {
 
     @Test
     void demoHandlersCategoryIsDemo() {
-        assertEquals(NodeCategory.DEMO, new LogPrintHandler().category());
-        assertEquals(NodeCategory.DEMO, new DelayHandler().category());
-        assertEquals(NodeCategory.DEMO, new TransformHandler().category());
-        assertEquals(NodeCategory.DEMO, new HttpCallHandler().category());
-        assertEquals(NodeCategory.DEMO, new ScriptExecHandler().category());
+        assertEquals(NodeCategory.DEMO.name(), new LogPrintHandler().category());
+        assertEquals(NodeCategory.DEMO.name(), new DelayHandler().category());
+        assertEquals(NodeCategory.DEMO.name(), new TransformHandler().category());
+        assertEquals(NodeCategory.DEMO.name(), new HttpCallHandler().category());
+        assertEquals(NodeCategory.DEMO.name(), new ScriptExecHandler().category());
     }
 
     // ---------- demo-log-print ----------

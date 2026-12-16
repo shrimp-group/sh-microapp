@@ -38,8 +38,8 @@ public class SystemBranchHandler implements NodeHandler {
     }
 
     @Override
-    public NodeCategory category() {
-        return NodeCategory.SYSTEM;
+    public String category() {
+        return NodeCategory.SYSTEM.name();
     }
 
     @Override
