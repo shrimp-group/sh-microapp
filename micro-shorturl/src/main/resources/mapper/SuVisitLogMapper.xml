@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wkclz.micro.shorturl.mapper.SuVisitLogMapper">
+
+    <select id="getLogList" parameterType="com.wkclz.micro.shorturl.bean.entity.SuVisitLog" resultType="com.wkclz.micro.shorturl.bean.entity.SuVisitLog">
+        SELECT
+            id,
+            short_code,
+            biz_type,
+            ip,
+            user_agent,
+            referer,
+            create_time,
+            create_by,
+            update_time,
+            update_by,
+            remark,
+            version
+        FROM
+            su_visit_log
+        WHERE
+            deleted = 0
+            <if test="shortCode != null">AND short_code = #{shortCode}</if>
+            <if test="bizType != null">AND biz_type = #{bizType}</if>
+            <if test="timeFrom != null">AND create_time &gt;= #{timeFrom}</if>
+            <if test="timeTo != null">AND create_time &lt;= #{timeTo}</if>
+        ORDER BY
+            id DESC
+    </select>
+
+    <select id="statByCode" parameterType="com.wkclz.micro.shorturl.bean.req.SuStatSummaryReq" resultType="com.wkclz.micro.shorturl.bean.dto.SuStatSummaryDto">
+        SELECT
+            short_code,
+            biz_type,
+            COUNT(*) AS pv,
+            COUNT(DISTINCT ip) AS uv
+        FROM
+            su_visit_log
+        WHERE
+            deleted = 0
+            <if test="shortCode != null">AND short_code = #{shortCode}</if>
+            <if test="bizType != null">AND biz_type = #{bizType}</if>
+            <if test="timeFrom != null">AND create_time &gt;= #{timeFrom}</if>
+            <if test="timeTo != null">AND create_time &lt;= #{timeTo}</if>
+        GROUP BY
+            short_code,
+            biz_type
+        ORDER BY
+            pv DESC
+    </select>
+
+    <select id="statByBizType" parameterType="com.wkclz.micro.shorturl.bean.req.SuStatSummaryReq" resultType="com.wkclz.micro.shorturl.bean.dto.SuStatSummaryDto">
+        SELECT
+            biz_type,
+            COUNT(*) AS pv,
+            COUNT(DISTINCT ip) AS uv
+        FROM
+            su_visit_log
+        WHERE
+            deleted = 0
+            <if test="shortCode != null">AND short_code = #{shortCode}</if>
+            <if test="bizType != null">AND biz_type = #{bizType}</if>
+            <if test="timeFrom != null">AND create_time &gt;= #{timeFrom}</if>
+            <if test="timeTo != null">AND create_time &lt;= #{timeTo}</if>
+        GROUP BY
+            biz_type
+        ORDER BY
+            pv DESC
+    </select>
+
+</mapper>

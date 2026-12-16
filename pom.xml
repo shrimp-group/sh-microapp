@@ -59,6 +59,7 @@
         <module>micro-autotest</module>
         <module>micro-dbview</module>
         <module>micro-dag</module>
+        <module>micro-shorturl</module>
     </modules>
 
     <dependencies>
