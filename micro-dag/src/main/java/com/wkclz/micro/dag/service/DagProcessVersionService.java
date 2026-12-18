@@ -146,6 +146,13 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
         if (!ProcessStatus.DRAFT.name().equals(entity.getStatus())) {
             throw ValidationException.of("仅 DRAFT 版本可修改");
         }
+        // 乐观锁占位（updateById 自动 version+1）：并发保存时后到者 0 行显式失败，
+        // 防止两个事务同时先删后插撞 dag_node/dag_edge 唯一键（uk_def_node）
+        int locked = updateById(entity);
+        if (locked == 0) {
+            log.warn("micro-dag: 草稿并发保存被拒 id={} dagCode={}", entity.getId(), entity.getDagCode());
+            throw ValidationException.of("草稿正在被其他操作处理，请刷新后重试");
+        }
         syncName(entity.getDagCode(), req.getDagName());
         rebuildNodesAndEdges(entity, def);
         return entity.getId();
@@ -195,7 +202,12 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
         deleteNodesAndEdges(entity.getDagCode(), entity.getDagVersion());
         entity.setDagVersion(target);
         entity.setStatus(ProcessStatus.PUBLISHED.name());
-        updateById(entity);
+        // 乐观锁更新（自动 version+1）：并发发布时后到者 0 行显式失败，防止重建节点行撞 uk_def_node
+        int locked = updateById(entity);
+        if (locked == 0) {
+            log.warn("micro-dag: 并发发布被拒 id={} dagCode={}", entity.getId(), entity.getDagCode());
+            throw ValidationException.of("版本正在被其他操作处理，请刷新后重试");
+        }
         rebuildNodesAndEdges(entity, def);
         broadcastTriggerRefresh(entity.getDagCode());
         log.info("micro-dag: 版本发布成功 dagCode={} version={}", entity.getDagCode(), entity.getDagVersion());

@@ -171,7 +171,7 @@ req.setCustomCode("spring2027");
 1. 短码不回收复用：删除为逻辑删除，`uk_short_code(short_code, deleted)` 保证已删短码不会被新短链占用
 2. 停用/改目标/删除即时生效依赖缓存清除：三个管理端写操作与创建短链成功落库后均会删除对应短码缓存（含负缓存），清除失败仅记日志不影响写操作；下一次跳转回源取最新状态
 3. `su_visit_log` 随访问持续增长，无自动清理，量级大时需按 `create_time` 归档清理
-4. 统计 UV 按 IP 口径（`COUNT(DISTINCT ip)`），同一 IP 多人访问计为 1；PV 为明细行数 + `su_link.visit_count` 累计
+4. 统计 UV 按 IP 口径（`COUNT(DISTINCT ip)`），同一 IP 多人访问计为 1；统计 PV 为明细行数（`COUNT(*)`），`su_link.visit_count` 为列表展示的累计 PV
 5. 访问埋点失败仅记日志不影响跳转；正缓存写入失败同样仅记日志，不影响本次跳转
 6. `su_link`/`su_visit_log` 的 `create_time`/`update_time` 由数据库默认值 `CURRENT_TIMESTAMP` 填充（insert 排除时间字段），访问明细的时间统计/过滤依赖该默认值
 7. 并发落库唯一索引冲突转友好提示：自定义短码报"已存在"、随机短码提示重新提交，冲突时不清缓存

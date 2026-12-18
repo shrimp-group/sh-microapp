@@ -103,6 +103,7 @@ GraalJS 依赖为 optional，classpath 缺失时 `demo-script-exec` 自动跳过
 - 状态推进双通道：完成事件即时回调 + 轮询兜底，汇合于 DB CAS，天然幂等
 - 节点参数 schema：NodeHandler.paramSchema() 声明参数定义（NodeParamDef：key/label/type/必填/requiredWhen/范围/选项），随 handler/list 下发，设计器按定义渲染参数表单（表单/JSON 双模式）；DagValidator 保存与发布时按定义校验（必填/范围/CRON/DATETIME/SELECT/KEY_VALUE），schema 未声明的自由键不拦截；免 handler 的 START 节点 cron 校验按 nodeType 兜底
 - 入口/汇点约束：定义必须恰有 1 个 START 与 1 个 END，START 为唯一入口（全图仅其入度为 0）、END 为唯一汇点（全图仅其出度为 0），保存与发布共用校验（publish 内旧的"缺少起始节点"临时检查已删除）
+- 版本行乐观锁占位：updateDraft 入口与 publish 状态翻转均走乐观锁更新（BaseMapper updateById 自动 version+1），影响 0 行时显式拒绝（"草稿/版本正在被其他操作处理"），防止并发保存/发布的双事务"先删后插"撞 dag_node/dag_edge 唯一键（uk_def_node）；createDraft 的并发由 uk_code_version 唯一索引兜底（DuplicateKeyException 转业务提示）
 - 就绪领取唯一入口：DagScheduler.scan() 的 casClaim，防重复执行
 - 故障转移：租约过期（lease_expire_time < now）→ attempt ≤ maxRetry 重置 PENDING 重派，attempt 耗尽置 FAILED（error_msg=租约过期回收，重试次数已耗尽）
 - 重试：失败且 attempt ≤ maxRetry → RETRYING + next_retry_time，到期由调度提升
@@ -131,7 +132,7 @@ GraalJS 依赖为 optional，classpath 缺失时 `demo-script-exec` 自动跳过
 
 - DagProcessList：流程分页列表（一条流程一条记录，聚合状态 EDITING/PUBLISHED 与最新版本列，
   操作仅设计+历史版本），设计动作经全屏弹窗内嵌设计器；无草稿时以最新已发布版本为底稿打开，
-  发布按钮收归设计器 footer（关闭弹窗刷新列表）
+  发布按钮收归设计器 footer（关闭弹窗刷新列表）；footer 保存/发布/关闭按钮带 loading 与互斥禁用防双击（保存与发布进行中关闭按钮禁用），后端另有乐观锁占位兜底
 - VersionHistoryDialog：版本历史弹窗（版本列表 + 全屏只读画布查看，草稿按 status 显示"草稿 vN"（N 为未来发布版本号），发布版本显示 vN）
 
 > 版本号语义：首发草稿即 v1，后续草稿 = 最后已发布版本 + 1，发布仅翻转状态并重挂节点/边行（兼容存量 v0 草稿发布时自动升为正确版本号），全程无 0 版本。
@@ -140,7 +141,7 @@ GraalJS 依赖为 optional，classpath 缺失时 `demo-script-exec` 自动跳过
 - DagGraph：X6 画布封装——节点左右端口磁吸连线（仅 out→in）、mousedown 即选中、
   拖动坐标实时回写 def、拖入与连线均为增量操作（不做全量 render，避免坐标回跳重排）、
   readonly 模式节点本体保持类型配色，执行状态经右上角标圆点（状态色）+ 第二行中文状态文字呈现，
-  第二行状态文字后拼接最后一次执行耗时（costMap，XhXmXsXms 格式）
+  第三行独立展示最后一次执行耗时（costMap，XhXmXsXms 格式，"耗时：XhXmXsXms"）
 - DagInstanceDetail：实例详情（全屏 dialog 内嵌组件，支持 instanceCode prop + route query 兜底）——实例/节点状态中文、
   节点七态色板着色 + 画布状态图例、点击节点经 el-popover 气泡展示概要（含耗时行）与干预操作（中断/跳过/重置/重跑），
   执行记录时间线由气泡入口打开 NodeDetailDrawer 弹窗查看（事件枚举中文）

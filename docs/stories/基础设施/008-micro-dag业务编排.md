@@ -77,3 +77,4 @@ P1
 - 系统分类说明：SYSTEM 永久生效 / DEMO 受 `dag.demo-enabled` 限制（6 个演示 handler，GraalJS optional）/ BUSINESS 业务接入默认
 - 全场景演示流程：`sql/dag_demo.sql`（14 条，dag_code 前缀 dag_demo_）
 - DDL：新建库用 `sql/dag_init.sql`；存量库升级执行 detail_json JSON 迁移 + log_text TEXT 增列
+- 并发防御：updateDraft 入口与 publish 状态翻转均为版本行乐观锁更新（自动 version+1），0 行显式拒绝"草稿/版本正在被其他操作处理"，防止双事务并发"先删后插"撞 dag_node/dag_edge 唯一键（曾复现为 `Duplicate entry ... for key 'dag_node.uk_def_node'`）；sh-dag-ui footer 保存/发布/关闭按钮 loading + 互斥禁用防双击，后端乐观锁兜底

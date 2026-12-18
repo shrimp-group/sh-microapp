@@ -154,6 +154,8 @@ class DagProcessVersionServiceTest {
     void publish_success_versionIncrement() {
         DagProcessVersion d = version();
         when(mapper.selectById(1L)).thenReturn(d);
+        // 版本行乐观锁更新成功（占位翻转状态）
+        when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(1);
         when(mapper.selectOneByEntity(any())).thenReturn(d);
         when(nodeMapper.selectByEntity(any())).thenReturn(List.of(
             nodeRow("start", NodeType.START.getCode(), null), nodeRow("a", null, "h1"),
@@ -185,6 +187,7 @@ class DagProcessVersionServiceTest {
             .when(publisher).publishTriggerRefresh(org.mockito.ArgumentMatchers.anyString());
         DagProcessVersion d = version();
         when(mapper.selectById(1L)).thenReturn(d);
+        when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(1);
         when(mapper.selectOneByEntity(any())).thenReturn(d);
         when(nodeMapper.selectByEntity(any())).thenReturn(List.of(
             nodeRow("start", NodeType.START.getCode(), null), nodeRow("a", null, "h1"),
@@ -203,6 +206,7 @@ class DagProcessVersionServiceTest {
         // 存量 v0 草稿、无已发布版本 → 发布为 v1（v0 兼容路径 + 首发语义）
         DagProcessVersion d = version();
         when(mapper.selectById(1L)).thenReturn(d);
+        when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(1);
         when(mapper.selectOneByEntity(any())).thenReturn(d);
         when(nodeMapper.selectByEntity(any())).thenReturn(List.of(
             nodeRow("start", NodeType.START.getCode(), null), nodeRow("a", null, "h1"),
@@ -403,6 +407,8 @@ class DagProcessVersionServiceTest {
     @Test
     void updateDraft_success_rebuildsAndSyncsName() {
         when(mapper.selectById(9L)).thenReturn(version());
+        // 入口乐观锁占位成功（并发防御 touch）
+        when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(1);
         when(processMapper.selectOneByEntity(any())).thenReturn(process());
         when(nodeMapper.selectByEntity(any())).thenReturn(List.of());
         when(edgeMapper.selectByEntity(any())).thenReturn(List.of());
@@ -416,8 +422,21 @@ class DagProcessVersionServiceTest {
     }
 
     @Test
+    void updateDraft_optimisticLockFails_throws() {
+        // 并发保存：入口乐观锁占位 0 行 → 显式拒绝，不得进入先删后插（否则撞 uk_def_node）
+        when(mapper.selectById(9L)).thenReturn(version());
+        when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(0);
+
+        ValidationException e = assertThrows(ValidationException.class,
+            () -> service.updateDraft(updateReq(9L, "名")));
+        assertTrue(e.getMessage().contains("草稿正在被其他操作处理"));
+        verify(nodeMapper, never()).insert(any(DagNode.class));
+    }
+
+    @Test
     void updateDraft_processMissing_throws() {
         when(mapper.selectById(9L)).thenReturn(version());
+        when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(1);
         when(processMapper.selectOneByEntity(any())).thenReturn(null);
 
         ValidationException e = assertThrows(ValidationException.class,
@@ -431,6 +450,7 @@ class DagProcessVersionServiceTest {
         DagProcess same = process();
         same.setDagName("同名");
         when(mapper.selectById(9L)).thenReturn(version());
+        when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(1);
         when(processMapper.selectOneByEntity(any())).thenReturn(same);
         when(nodeMapper.selectByEntity(any())).thenReturn(List.of());
         when(edgeMapper.selectByEntity(any())).thenReturn(List.of());
@@ -460,6 +480,24 @@ class DagProcessVersionServiceTest {
 
         ValidationException e = assertThrows(ValidationException.class, () -> service.publish(1L));
         assertTrue(e.getMessage().contains("发布校验失败"));
+    }
+
+    @Test
+    void publish_optimisticLockFails_throws() {
+        // 并发发布：版本行乐观锁更新 0 行 → 显式拒绝，不得进入节点重建（否则撞 uk_def_node）
+        DagProcessVersion d = version();
+        when(mapper.selectById(1L)).thenReturn(d);
+        when(mapper.selectOneByEntity(any())).thenReturn(d);
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of(
+            nodeRow("start", NodeType.START.getCode(), null), nodeRow("a", null, "h1"),
+            nodeRow("end", NodeType.END.getCode(), null)));
+        when(edgeMapper.selectByEntity(any())).thenReturn(List.of(edgeRow("start", "a"), edgeRow("a", "end")));
+        when(mapper.selectByEntity(any())).thenReturn(List.of());
+        when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(0);
+
+        ValidationException e = assertThrows(ValidationException.class, () -> service.publish(1L));
+        assertTrue(e.getMessage().contains("版本正在被其他操作处理"));
+        verify(nodeMapper, never()).insert(any(DagNode.class));
     }
 
     // ---------- detail / versionList ----------
