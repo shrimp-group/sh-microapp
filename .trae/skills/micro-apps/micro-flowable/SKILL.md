@@ -12,6 +12,7 @@ sh-flowable-server 的业务侧对接壳，提供流程设计管理、流程发�
 - 修改 `micro-flowable` 包（com.wkclz.micro.flowable）下任何 Java 文件
 - 流程设计 CRUD / 部署 / 旧版本清理 / 节点配置
 - 业务申请（发起/草稿）、待办已办、6 种审批动作、实例历史、审批意见
+- 业务回调 SPI（FlowableCallbackSpi）的实现对接与调试
 - 调试 client 异常拦截落库、BPMN 解析、分类归一化问题
 
 ## 架构概览
@@ -107,8 +108,10 @@ sh:
 - process_version vs version：process_version 是业务版本号（草稿顺延，发布翻转状态），version 是乐观锁字段，注意区分
 - 节点审批策略：node_config.approve_strategy（SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL，空=SINGLE）+ approve_ratio；部署时 buildNodeStrategies 经 ProcessDeployReq.nodeStrategies 下发，server 侧 MultiInstanceRewriter 改写部署副本 BPMN 多实例（仅改副本不回写版本表）；发起时 calculateAssigneeVariables 注入审批人变量（多实例 assignees_<nodeKey> 列表 / SINGLE assignee_<nodeKey> 单值，多人取首个）；待办行回填 voteDone/voteTotal 投票状态与 coAssignees 剩余审批人
 - 组织架构 SPI：业务系统实现 `com.wkclz.micro.flowable.spi.FlowableOrgSpi`（getRoleUsers/getDeptUsers/getLeaderChain/getAdminUsers/resolveScriptUsers）并注册 Spring Bean；发起时动态解析 ROLE（角色成员）/DEPT（部门成员）/LEADER（直属上级，levels=1）/MULTI_LEADER（连续 n 级主管，assigneeValue 存级数正整数，非法抛异常）/SCRIPT（脚本解析，assigneeValue 为脚本标识/内容，语法与安全由业务系统定义保证）；SPI 未实现时动态类型发起中断并提示"暂不支持按xx解析审批人"；SPI 已实现时动态类型 SINGLE 节点下发单审批人策略
+- 业务回调 SPI：业务系统实现 `com.wkclz.micro.flowable.spi.FlowableCallbackSpi`（onProcessEnd 流程结束回调 + onNodeTransition 节点流转回调，后者 default 空实现可选）并注册 Spring Bean，支持 0..n 个实现各自按上下文 businessType 过滤消费，未实现 no-op；触发时机：task/complete 状态同步成功后 onProcessEnd（APPROVED）、instance/withdraw 状态同步后 onProcessEnd（WITHDRAWN）、task/complete 与 task/reject 成功后 onNodeTransition（APPROVE/REJECT）；上下文 FlowableProcessEndContext（applyId/applyCode/procInsId/designCode/businessType/businessSummary/businessData/startUserId/status）与 FlowableNodeTransitionContext（+ nodeKey/nodeName/action）；FlowableCallbackService 分发，全量 try-catch 降级，SPI 异常落 flowable_error_log（CALLBACK_ERROR/PENDING）不影响审批主流程；REJECTED/TERMINATED 待 3.3 状态同步点接入即生效
 - 空审批人策略：node_config.empty_assignee_strategy（SKIP 跳过（默认）/TO_ADMIN 转管理员/SUSPEND 挂起），发起解析审批人为空时统一应用（静态类型同样生效）；TO_ADMIN 经 SPI getAdminUsers 转管理员（管理员为空回退跳过），SUSPEND 中断发起并提示人工处理；管理端 /admin/node/update 可维护
 - 发起人自选：node_config.allow_self_select（0=否默认/1=是，管理端 /admin/node/update 维护、版本复制继承）；ApplyCreateReq/ApplySubmitReq 可携带 nodeAssignees（nodeKey → userIds），仅对 allowSelfSelect=1 的 APPROVAL 节点生效——发起时指定人跳过节点配置解析与空审批人策略直接注入（多实例 assignees_ 列表、SINGLE 取首个并告警），未指定节点仍按 assigneeType 解析并走空审批人策略；非法 nodeKey/非自选节点/空列表严格校验抛 ValidationException；部署时自选节点始终下发策略（多实例下发自身策略、其余 SINGLE）保证注入变量生效；业务端 /apply/node/list（designCode 入参）返回最新已发布版本可自选节点，供发起页渲染自选审批人选择器
+- HTTP 回调配置：flowable_callback_config 表（流程级 node_key 空 / 节点级多组，event_type ALL/PROCESS_END/NODE_TRANSITION，唯一索引 uk_process_node_url(process_code, node_key, callback_url, deleted)，建表脚本 sql/micro-flowable-callback-ddl.sql 需用户执行）；管理端 /callback/page /create /update /remove（校验：URL http/https 前缀且含 host、processCode 必填、节点级禁订阅 PROCESS_END、nodeKey 须存在于流程节点配置；update 全字段更新，nodeKey/secret 传空可清空 + version 乐观锁；remove 逻辑删除）；触发时机同业务回调 SPI（task/complete 与 instance/withdraw 状态同步、task/complete 与 task/reject 节点流转）；内置 FlowableHttpCallbackSpi（@Component 实现 FlowableCallbackSpi）读启用配置推送：流程结束推流程级行 ALL/PROCESS_END，节点流转推流程级 + nodeKey 匹配节点级 ALL/NODE_TRANSITION，POST JSON body=上下文原样，超时连接 5s/读取 10s（一期常量）；secret 非空带 X-Callback-Timestamp + X-Callback-Sign（HMAC-SHA256(secret, timestamp + "." + body) hex 小写）；失败抛业务异常落 flowable_error_log（CALLBACK_ERROR）继续下一组，不做自动重试，无启用配置静默跳过；前端入口：sh-flow-ui design/index.vue 列表行"回调配置"按钮 + NodePropsPanel.vue 审批节点回调配置区域（components/callbackConfig.vue 弹窗，nodeKey 下拉仅列 APPROVAL 节点、密钥脱敏、状态开关即改）
 
 ## 重要约束
 
@@ -132,4 +135,4 @@ sh:
 | 草稿提交报"仅草稿可提交"/"无权操作他人申请单" | submit 仅限 DRAFT 状态且本人申请单 |
 
 ---
-更新时间：2026-12-13
+更新时间：2026-12-19

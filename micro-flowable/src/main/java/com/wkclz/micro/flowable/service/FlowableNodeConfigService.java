@@ -426,12 +426,14 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
     }
 
     /**
-     * 解析节点审批人集合：USER 按逗号拆分、STARTER 为发起人、ROLE/DEPT 按编码经 SPI 解析成员、
+     * 解析单节点审批人/抄送目标集合（不套用空审批人策略，策略由调用方决定）：
+     * USER 按逗号拆分、STARTER 为发起人、ROLE/DEPT 按编码经 SPI 解析成员、
      * LEADER 为发起人直属上级、MULTI_LEADER 为发起人连续多级主管（assigneeValue 存级数，正整数）、
      * SCRIPT 经 SPI 脚本解析（assigneeValue 为脚本标识/内容）；
-     * 动态类型在 SPI 未实现时抛 ValidationException 提示"暂不支持"
+     * 动态类型在 SPI 未实现时抛 ValidationException 提示"暂不支持"。
+     * 包内可见：发起审批人变量注入与抄送目标解析（FlowableCcService）共用
      */
-    private List<String> resolveAssignees(FlowableNodeConfig node, String processCode, String startUserId) {
+    List<String> resolveAssignees(FlowableNodeConfig node, String processCode, String startUserId) {
         String type = node.getAssigneeType();
         if (FlowableConstants.ASSIGNEE_TYPE_USER.equals(type) && isAssigneeResolvable(node)) {
             return Arrays.stream(node.getAssigneeValue().split(","))

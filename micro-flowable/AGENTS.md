@@ -13,8 +13,8 @@ micro-flowable 是 sh-microapp 微应用集合中的流程引擎对接模块，�
 
 ```
 micro-flowable（业务侧）
-  ├── 本地 7 张表（分类 1 + 设计态 3（流程主表/版本表/节点配置） + 业务态 2 + 异常 1）
-  ├── 管理端：流程 CRUD / 部署 / 版本历史 / 节点配置 / 透传查询
+  ├── 本地 9 张表（分类 1 + 设计态 3（流程主表/版本表/节点配置） + 业务态 2 + 抄送 1 + 异常 1 + 回调配置 1）
+  ├── 管理端：流程 CRUD / 部署 / 版本历史 / 节点配置 / 透传查询 / 回调配置
   ├── 业务端：申请 / 待办已办 / 6 种审批动作 / 实例历史 / 审批意见
   └── 异常监控：AOP 拦截 client 调用 + 落库 + 查询/标记
         ↓ sh-flowable-client（HttpExchange 声明式 HTTP）
@@ -30,23 +30,27 @@ src/main/java/com/wkclz/micro/flowable/
 │   └── FlowableClientAspect.java        # AOP 切面：client 调用异常拦截落库
 ├── bean/
 │   ├── constant/
-│   │   └── FlowableConstants.java       # 模块常量（业务编码前缀 apply_/flow_/flow_cat_、空审批人占位符/策略、审批人类型）
+│   │   └── FlowableConstants.java       # 模块常量（业务编码前缀 apply_/flow_/flow_cat_、空审批人占位符/策略、审批人类型、HTTP 回调签名头/Content-Type）
 │   ├── dto/
-│   │   └── ScriptAssigneeContext.java   # 脚本审批人解析上下文（SPI 入参）
-│   ├── entity/                          # 7 个实体（extends BaseEntity）
-│   ├── enums/                           # 8 个枚举（@Getter + desc 风格）
-│   ├── req/                             # 18 个请求 Bean
-│   └── resp/                            # 12 个响应 Bean
+│   │   ├── ScriptAssigneeContext.java         # 脚本审批人解析上下文（SPI 入参）
+│   │   ├── FlowableProcessEndContext.java     # 流程结束回调上下文（applyId/applyCode/procInsId/designCode/businessType/businessSummary/businessData/startUserId/status）
+│   │   └── FlowableNodeTransitionContext.java # 节点流转回调上下文（流程结束上下文字段 + nodeKey/nodeName/action）
+│   ├── entity/                          # 9 个实体（extends BaseEntity）
+│   ├── enums/                           # 9 个枚举（@Getter + desc 风格，含 CallbackEventType 回调事件订阅类型）
+│   ├── req/                             # 27 个请求 Bean
+│   └── resp/                            # 15 个响应 Bean
 ├── config/
 │   └── FlowableErrorLogProperties.java  # 异常日志配置
-├── mapper/                              # 7 个 Mapper 接口
+├── mapper/                              # 9 个 Mapper 接口
 ├── rest/
-│   ├── Route.java                       # 路由常量（43 个端点）
+│   ├── Route.java                       # 路由常量（53 个端点）
 │   ├── ProcessRest.java                 # 管理端-流程管理（8 端点，主表+版本表模型）
 │   ├── NodeConfigRest.java              # 管理端-节点配置（3 端点）
 │   ├── ProcessDefPassthroughRest.java   # 管理端-透传查询（5 端点，命名对齐 SDK ProcessDef*）
-│   ├── ApplyRest.java                   # 业务端-申请（4 端点）
-│   ├── FlowableTaskRest.java            # 业务端-任务审批（10 端点）
+│   ├── CallbackConfigRest.java          # 管理端-回调配置（4 端点，流程级/节点级 HTTP 回调 CRUD）
+│   ├── ApplyRest.java                   # 业务端-申请（6 端点，发起/提交成功后挂接抄送检测）
+│   ├── FlowableTaskRest.java            # 业务端-任务审批（10 端点，通过/驳回成功后挂接抄送检测）
+│   ├── CcRest.java                      # 业务端-我的抄送（3 端点，强制当前用户）
 │   ├── InstanceHistoryRest.java         # 业务端-实例历史（6 端点）
 │   ├── ErrorLogRest.java               # 异常监控（3 端点）
 │   └── FlowableCategoryRest.java       # 管理端-流程分类（5 端点）
@@ -56,15 +60,22 @@ src/main/java/com/wkclz/micro/flowable/
 │   ├── FlowableNodeConfigService.java
 │   ├── FlowableApplyService.java
 │   ├── FlowableApprovalService.java
+│   ├── FlowableCcService.java          # 抄送检测与记录生成（动作后置检测 + 幂等 + 降级）
+│   ├── FlowableCcRecordService.java    # 抄送记录单表服务（分页/详情/幂等查询/已读标记）
+│   ├── FlowableCallbackConfigService.java # HTTP 回调配置服务（管理端 CRUD 与校验 + 推送用启用配置查询）
+│   ├── FlowableCallbackService.java    # 业务回调分发（组装上下文 + 遍历 SPI 多实现 + 全量 try-catch 降级落 error_log）
 │   ├── FlowableErrorLogService.java
 │   └── FlowableCategoryService.java
 └── spi/
-    └── FlowableOrgSpi.java              # 组织架构 SPI（业务系统实现：角色成员/部门成员/主管链/管理员/脚本解析）
+    ├── FlowableOrgSpi.java              # 组织架构 SPI（业务系统实现：角色成员/部门成员/主管链/管理员/脚本解析）
+    ├── FlowableCallbackSpi.java         # 业务回调 SPI（业务系统实现：onProcessEnd 流程结束回调 + onNodeTransition 节点流转回调，default 空实现可选）
+    └── FlowableHttpCallbackSpi.java     # 内置 HTTP 回调 SPI 实现（@Component 实现 FlowableCallbackSpi：读启用配置按 event_type/节点范围过滤 POST 业务方 REST，secret 非空带签名头）
 
 src/main/resources/
-├── mapper/                              # 7 个 MyBatis XML
+├── mapper/                              # 8 个 MyBatis XML
 └── sql/
-    └── micro-flowable-ddl.sql           # 设计态改造脚本（新建 process/process_version 2 张表 + node_config ALTER 改造 + 存量数据迁移语句）
+    ├── micro-flowable-callback-ddl.sql  # HTTP 回调配置建表脚本（flowable_callback_config，需用户执行建表）
+    └── micro-flowable-cc-ddl.sql        # 抄送体系建表脚本（flowable_cc_record；历史 DDL 脚本执行后已按惯例随提交删除）
 ```
 
 ## API 端点清单
@@ -115,6 +126,17 @@ src/main/resources/
 | GET | `/micro-flowable/admin/deploy/page` | 4.部署记录-分页查询 |
 | POST | `/micro-flowable/admin/deploy/remove` | 5.部署记录-删除 |
 
+### 管理端 - 回调配置（CallbackConfigRest）
+
+> 流程级（nodeKey 空）/节点级多组 HTTP 回调配置，一行一组回调，事件订阅 ALL/PROCESS_END/NODE_TRANSITION；推送过滤矩阵与签名语义见开发注意事项 21。
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/micro-flowable/callback/page` | 1.回调配置-分页查询（processCode 必填，nodeKey/eventType/enabled 可选过滤） |
+| POST | `/micro-flowable/callback/create` | 2.回调配置-新增（eventType 缺省 ALL，enabled 缺省启用；节点级配置不支持订阅 PROCESS_END） |
+| POST | `/micro-flowable/callback/update` | 3.回调配置-修改（全字段更新，nodeKey/callbackSecret 传空可清空（节点级改回流程级）；version 乐观锁） |
+| POST | `/micro-flowable/callback/remove` | 4.回调配置-删除（逻辑删除，RemoveReq.id） |
+
 ### 业务端 - 申请（ApplyRest）
 
 | 方法 | 路径 | 说明 |
@@ -138,6 +160,14 @@ src/main/resources/
 | POST | `/micro-flowable/task/transfer` | 9.任务审批-转办 |
 | POST | `/micro-flowable/task/delegate` | 10.任务审批-委派 |
 | GET | `/micro-flowable/approval/list` | 7.任务审批-意见时间线 |
+
+### 业务端 - 我的抄送（CcRest）
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/micro-flowable/cc/page` | 1.我的抄送-分页查询（强制当前用户；readFlag/keyword 过滤，JOIN 回填流程名称/摘要/发起人/申请状态） |
+| GET | `/micro-flowable/cc/info` | 2.我的抄送-详情（读取详情并标记已读；仅本人记录可读，已读重复读取幂等） |
+| POST | `/micro-flowable/cc/read` | 3.我的抄送-标记已读（id/ids 二选一，仅本人未读记录生效，返回更新行数） |
 
 ### 业务端 - 实例历史（InstanceHistoryRest）
 
@@ -189,14 +219,17 @@ sh:
 | `flowable_node_config` | 节点配置（按 process_code + process_version 挂载，随版本快照） |
 | `flowable_apply` | 流程申请单（业务态） |
 | `flowable_approval` | 审批意见（业务态） |
+| `flowable_cc_record` | 抄送记录（业务态，(proc_ins_id, node_key, cc_user) 唯一，含已读状态） |
 | `flowable_error_log` | 异常日志 |
+| `flowable_callback_config` | 流程 HTTP 回调配置（流程级/节点级多组回调，(process_code, node_key, callback_url, deleted) 唯一） |
 
-建表脚本：`src/main/resources/sql/micro-flowable-ddl.sql`
+建表脚本：`src/main/resources/sql/micro-flowable-cc-ddl.sql`（历史表 DDL 脚本执行后已按惯例随提交删除，表结构见各故事文档）；回调配置表建表脚本 `src/main/resources/sql/micro-flowable-callback-ddl.sql`（需用户执行建表）
 
 ## 依赖关系
 
 - **sh-flowable-client**（`com.wkclz.flowable:sh-flowable-client:1.0.0-SNAPSHOT`）：5 个 HttpExchange 客户端（`@ImportHttpServices` 声明式注册，纯传输层声明，不含消费方语义）
 - **flowable-bpmn-model / flowable-bpmn-converter**（8.0.0）：BPMN XML 解析（设计上传时提取节点）
+- **hutool-all**（经 sh-tool 传递依赖，版本由 sh-bom 管理）：HTTP 回调推送（HttpRequest）与 HMAC-SHA256 签名（HMac）
 - **sh-framework**：BaseEntity / BaseService / BaseMapper / R / PageData 等基础能力
 
 ## 开发注意事项
@@ -219,6 +252,9 @@ sh:
 16. **组织架构 SPI（审批人动态解析）**：角色成员/部门成员/主管链/管理员/脚本解析由业务系统提供——业务系统实现 `com.wkclz.micro.flowable.spi.FlowableOrgSpi`（`getRoleUsers(roleCode)`/`getDeptUsers(deptCode)`/`getLeaderChain(userCode, levels)`/`getAdminUsers()`/`resolveScriptUsers(scriptValue, ScriptAssigneeContext)`）并注册为 Spring Bean；发起时按节点配置动态解析：ROLE=角色成员、DEPT=部门成员、LEADER=发起人直属上级（levels=1）、MULTI_LEADER=发起人连续 n 级主管（assigneeValue 存级数正整数，非法抛业务异常）、SCRIPT=脚本解析（assigneeValue 为脚本标识/内容，语法与安全约束由业务系统定义保证，SPI 返回审批人集合）；SPI 未实现时动态类型解析抛 ValidationException 提示"暂不支持按xx解析审批人，业务系统未实现 FlowableOrgSpi"，中断发起；SPI 已实现时动态类型 SINGLE 节点下发单审批人策略；配置值/发起人为空时告警返回空集合（进入空审批人策略处理），SPI 返回 null 兜底空集合
 17. **空审批人策略**：`flowable_node_config.empty_assignee_strategy`（SKIP=跳过（默认）/TO_ADMIN=转管理员/SUSPEND=挂起，DDL ALTER 3.3 脚本，NOT NULL DEFAULT 'SKIP'）；发起解析审批人为空时统一应用（静态类型 USER/STARTER 同样生效）：SKIP 注入空列表由引擎跳过节点；TO_ADMIN 经 SPI `getAdminUsers()` 转管理员（SPI 未实现抛"暂不支持转管理员策略"，管理员为空回退跳过）；SUSPEND 抛 ValidationException 提示"节点[xx]审批人为空，已按挂起策略中断"中断发起；管理端 /admin/node/update 可维护该字段（合法值校验），版本复制继承该字段
 18. **发起人自选审批人**：`flowable_node_config.allow_self_select`（0=否默认/1=是，管理端 /admin/node/update 维护、版本复制继承）；ApplyCreateReq/ApplySubmitReq 可携带 nodeAssignees（nodeKey → userIds），仅对 allowSelfSelect=1 的 APPROVAL 节点生效——发起时指定人跳过节点配置解析与空审批人策略直接注入（多实例 assignees_ 列表、SINGLE 取首个并告警），未指定节点仍按 assigneeType 解析并走空审批人策略；非法 nodeKey/非自选节点/空列表严格校验抛 ValidationException；部署时自选节点始终下发策略（多实例下发自身策略、其余 SINGLE）保证 assignee_(s)_ 变量生效；业务端 GET /apply/node/list（designCode 入参）返回最新已发布版本 APPROVAL 节点的 nodeKey/nodeName/allowSelfSelect，供发起页渲染自选审批人选择器
+19. **抄送体系**：引擎无节点事件回调，抄送采用业务侧动作后置检测——`FlowableCcService.detectAndRecord(procInsId)` 在发起（apply/create、apply/submit）、通过（task/complete）、驳回（task/reject）成功后调用（Rest 层动作方法内，detectAndRecord 内部全量 try-catch 降级，任何失败仅 log.error 不影响主流程）；经 HistoryClient.activityList 筛 endTime 为空的未完成活动，按 activityId（=BPMN nodeKey）匹配最新已发布版本 CC 节点配置（运行态回填沿用模块"最新已发布版本"约定，processVersion 取自节点配置行），抄送目标复用 `FlowableNodeConfigService.resolveAssignees`（包内可见，与发起审批人变量注入共用同一解析链）——CC 空目标直接跳过不套用空审批人策略（SUSPEND/TO_ADMIN 语义不适用于抄送），解析异常 log.error 降级跳过该节点；(proc_ins_id, node_key, cc_user) 幂等：生成前查已有记录过滤 + 批内去重 + 唯一索引 uk_proc_node_user 兜底并发（DuplicateKeyException 转逐条写入跳过已存在）；"我的抄送" GET /cc/page Rest 层强制覆盖 ccUser=当前登录用户（对齐 todo/done 防越权），POST /cc/read id/ids 二选一校验、markRead SQL 带 read_flag=0 + cc_user 条件保证仅本人未读记录生效（幂等可重复提交）；管理端不新增端点，CC 节点抄送人复用 assigneeType/assigneeValue 经 /admin/node/update 维护
+20. **业务回调 SPI**：流程结束/节点流转的业务回调由业务系统实现 `com.wkclz.micro.flowable.spi.FlowableCallbackSpi`（onProcessEnd 流程结束回调 + onNodeTransition 节点流转回调，后者 default 空实现可选实现）并注册 Spring Bean，支持 0..n 个实现各自按上下文 businessType 过滤消费，模块内未实现/无匹配时 no-op；回调分发经 `FlowableCallbackService`（组装 FlowableProcessEndContext/FlowableNodeTransitionContext 上下文 + 遍历 SPI + 全量 try-catch 降级），挂接点：task/complete 状态同步成功后触发 onProcessEnd（APPROVED）、instance/withdraw 状态同步后触发 onProcessEnd（WITHDRAWN）、task/complete 与 task/reject 成功后触发 onNodeTransition（APPROVE/REJECT，apply 经 selectByProcInsId 查询为 null 跳过）；SPI 回调异常落 flowable_error_log 兜底（errorType=CALLBACK_ERROR、clientMethod=SPI 类名、requestData=上下文 JSON、handleStatus=PENDING），落库失败仅 log.error，不影响审批主流程；REJECTED/TERMINATED 当前无状态同步点（域 3.3 待开发），SPI 按状态值透传，后续同步点接入即生效
+21. **HTTP 回调配置**：`flowable_callback_config` 流程级（node_key 空）/节点级多组 HTTP 回调配置（event_type ALL/PROCESS_END/NODE_TRANSITION、callback_url/callback_secret/enabled，唯一索引 uk_process_node_url(process_code, node_key, callback_url, deleted)）；管理端 /callback/page /create /update /remove 维护，写入校验：callbackUrl 必须 http/https 前缀且含 host、processCode 必填、eventType 合法枚举、节点级配置禁订阅 PROCESS_END、nodeKey 须存在于该流程任一版本节点配置；update 全字段更新——nodeKey/callbackSecret 传空可清空（节点级改回流程级），eventType 缺省 ALL、enabled 缺省保持原值，version 乐观锁冲突即抛，remove 逻辑删除；内置 SPI `FlowableHttpCallbackSpi`（@Component 实现 FlowableCallbackSpi）经 `FlowableCallbackConfigService.selectEnabledByProcessCode` 读启用配置推送：POST JSON body=回调上下文原样，超时连接 5s/读取 10s（一期常量）；过滤矩阵——流程结束推流程级行 event_type∈(ALL, PROCESS_END)，节点流转推流程级 + nodeKey 匹配节点级的 ALL/NODE_TRANSITION（非法 eventType 不推送）；secret 非空带签名头 X-Callback-Timestamp（毫秒时间戳）+ X-Callback-Sign（HMAC-SHA256(secret, timestamp + "." + body)，hex 小写，hutool HMac）；非 2xx/请求异常抛业务异常由 FlowableCallbackService 统一落 flowable_error_log（CALLBACK_ERROR）继续下一组，不做自动重试；无启用配置静默跳过；需用户执行 DDL 脚本 `micro-flowable-callback-ddl.sql` 建表
 
 ## OA/HR 功能对照与规划
 
@@ -271,7 +307,7 @@ sh:
 | 3.8 | 认领/取消认领 | P1 | ✅ | task/claim、task/unclaim |
 | 3.9 | 撤回（发起人） | P0 | ✅ | instance/withdraw，状态同步 WITHDRAWN |
 | 3.10 | 取回（审批人） | P2 | ❌ | 无 recall 接口 |
-| 3.11 | 抄送 | P0 | 🟡 | CC 节点类型已识别，但无抄送记录表、无"我的抄送"、无已读状态 |
+| 3.11 | 抄送 | P0 | ✅ | flowable_cc_record 抄送记录表 + CC 节点流转生成记录（发起/通过/驳回动作后置检测，审批人解析链复用、空目标跳过、幂等去重、失败降级）；管理端复用节点配置 assigneeType/assigneeValue 维护抄送人 |
 | 3.12 | 审批意见 | P0 | ✅ | flowable_approval 表 + /approval/list 时间线，6 类动作全记录 |
 | 3.13 | 附件 | P2 | ❌ | 无审批附件（可复用 micro-fileos，未接入） |
 
@@ -282,7 +318,7 @@ sh:
 | 4.1 | 待办列表 | P0 | ✅ | task/todo/page |
 | 4.2 | 已办列表 | P0 | ✅ | task/done/page |
 | 4.3 | 我的申请 | P0 | ✅ | apply/page |
-| 4.4 | 我的抄送 | P1 | ❌ | 无抄送记录 |
+| 4.4 | 我的抄送 | P1 | ✅ | GET /cc/page 强制当前用户分页（readFlag/keyword 过滤，JOIN 回填流程名称/摘要/发起人/申请状态），POST /cc/read id/ids 批量已读（仅本人未读记录，幂等） |
 | 4.5 | 待办消息提醒 | P0 | ❌ | 未对接 micro-msg |
 | 4.6 | 催办 | P1 | ❌ | 无催办接口 |
 | 4.7 | 超时自动处理 | P2 | ❌ | 无定时任务/超时策略 |
@@ -312,8 +348,8 @@ sh:
 
 | # | 功能 | 重要度 | 状态 | 现状说明 |
 |---|------|--------|------|----------|
-| 7.1 | 业务回调（流程结束） | P0 | ❌ | 无 SPI/事件；业务方只能轮询 apply 状态 |
-| 7.2 | 业务回调（节点流转） | P1 | ❌ | 无 |
+| 7.1 | 业务回调（流程结束） | P0 | ✅ | FlowableCallbackSpi.onProcessEnd（status 透传 APPROVED/REJECTED/TERMINATED/WITHDRAWN）+ FlowableProcessEndContext；挂接状态同步点：task/complete 流程结束 APPROVED、instance/withdraw WITHDRAWN；回调失败全量降级落 flowable_error_log（CALLBACK_ERROR/PENDING）不影响主流程；REJECTED/TERMINATED 待 3.3 状态同步点接入即生效；支持界面配置 HTTP 回调（内置 FlowableHttpCallbackSpi 读 flowable_callback_config），业务系统亦可实现 SPI 自定义消费 |
+| 7.2 | 业务回调（节点流转） | P1 | ✅ | FlowableCallbackSpi.onNodeTransition（default 可选实现）+ FlowableNodeTransitionContext（nodeKey/nodeName/action）；task/complete、task/reject 成功后触发（action=APPROVE/REJECT）；无实现或 businessType 不匹配时 no-op；支持界面配置 HTTP 回调（内置 FlowableHttpCallbackSpi 读 flowable_callback_config），业务系统亦可实现 SPI 自定义消费 |
 | 7.3 | 业务单据关联 | P0 | ✅ | apply.businessType + businessData + businessSummary；procInsId 双向查询 |
 | 7.4 | 消息通知集成 | P1 | ❌ | 未对接 micro-msg |
 | 7.5 | 组织架构集成 | P0 | ✅ | FlowableOrgSpi SPI 链路闭环：组织数据（角色/部门/主管链）由业务系统提供（可桥接 sh-iam），动态审批人类型经 SPI 解析 |
@@ -334,19 +370,18 @@ sh:
 |----|--------|----|----|----|--------|
 | 1 流程建模 | 11 | 9 | 2 | 1 | 82% |
 | 2 审批人解析 | 8 | 8 | 0 | 0 | 100% |
-| 3 审批操作 | 13 | 7 | 2 | 4 | 54% |
-| 4 待办与通知 | 8 | 3 | 0 | 5 | 38% |
+| 3 审批操作 | 13 | 8 | 1 | 4 | 62% |
+| 4 待办与通知 | 8 | 4 | 0 | 4 | 50% |
 | 5 表单体系 | 4 | 1 | 2 | 1 | 25% |
 | 6 查询与监控 | 6 | 3 | 2 | 1 | 50% |
-| 7 业务集成 | 6 | 2 | 1 | 3 | 33% |
+| 7 业务集成 | 6 | 4 | 1 | 1 | 67% |
 | 8 HR 专项 | 4 | 0 | 0 | 4 | 0% |
-| **合计** | **60** | **33** | **9** | **18** | **~55%（按 P0 权重约 60%）** |
+| **合计** | **60** | **37** | **8** | **15** | **~62%（按 P0 权重约 67%）** |
 
-**结论**：当前已覆盖"单审批人线性审批"主链路（设计→部署→发起→待办→通过/驳回/转办/委派→历史），达到最小闭环；审批人解析域已全量闭环（动态解析经 FlowableOrgSpi SPI，发起人自选 2.7 见 story 009）。距离支撑 OA/HR 常规审批，主要缺口集中在 3 个方向：
+**结论**：当前已覆盖"单审批人线性审批"主链路（设计→部署→发起→待办→通过/驳回/转办/委派→历史），达到最小闭环；审批人解析域已全量闭环（动态解析经 FlowableOrgSpi SPI，发起人自选 2.7 见 story 009）；业务回调 SPI 已闭环（流程结束/节点流转回调经 FlowableCallbackSpi，见 story 011）。距离支撑 OA/HR 常规审批，主要缺口集中在 2 个方向：
 
-1. **抄送与通知**（抄送记录、待办提醒、催办）—— 业务体验必备，P0/P1
-2. **业务回调 SPI**（流程结束/节点流转回调业务系统）—— 决定能否被业务模块真正消费，P0
-3. **加签/取回/管理员干预** —— 审批韧性操作，P1
+1. **通知**（待办提醒、催办）—— 业务体验必备，P0/P1（抄送与"我的抄送"已闭环，见 story 010）
+2. **加签/取回/管理员干预** —— 审批韧性操作，P1
 
 ### 完善路线图（供后续 spec 立项）
 
@@ -354,8 +389,8 @@ sh:
 
 - [x] A1: 节点审批策略（会签/或签/依次审批）—— node_config 增加 approveStrategy 字段（SINGLE/COUNTERSIGN_ALL/COUNTERSIGN_RATIO/OR_SIGN/SEQUENTIAL）；server 侧部署时按策略改写 BPMN multiInstance；业务端待办/已办适配多人任务
 - [x] A2: 审批人动态解析 —— assigneeType 扩展 LEADER/MULTI_LEADER/SCRIPT，新增 FlowableOrgSpi SPI（getRoleUsers/getDeptUsers/getLeaderChain/getAdminUsers/resolveScriptUsers，组织数据与脚本解析由业务系统提供，可桥接 sh-iam）；ROLE/DEPT/LEADER/MULTI_LEADER/SCRIPT 发起时经 SPI 解析闭环，SPI 未实现时发起提示"暂不支持"；空审批人策略（empty_assignee_strategy：跳过/转管理员/挂起）；发起人自选审批人已闭环（见 009：allow_self_select 开关 + 发起 Req nodeAssignees 覆盖注入 + /apply/node/list 端点）
-- [ ] A3: 抄送体系 —— 新增 flowable_cc_record 抄送记录表；"我的抄送"端点 + 已读标记
-- [ ] A4: 业务回调 SPI —— 定义 FlowableCallbackSpi（流程结束 APPROVED/REJECTED/TERMINATED/WITHDRAWN，可选节点流转回调）；复用 updateStatusByProcInsId 状态同步点调用；通知失败落 flowable_error_log 兜底
+- [x] A3: 抄送体系 —— 新增 flowable_cc_record 抄送记录表；发起/通过/驳回动作后置检测生成抄送（解析链复用 + 幂等 + 降级）；"我的抄送"端点 + 已读标记（见 story 010）
+- [x] A4: 业务回调 SPI —— 定义 FlowableCallbackSpi（流程结束 APPROVED/REJECTED/TERMINATED/WITHDRAWN，可选节点流转回调）；复用 updateStatusByProcInsId 状态同步点调用；通知失败落 flowable_error_log 兜底（见 story 011）
 
 #### 批次 B：审批体验（P1，批次 A 后）
 
@@ -381,5 +416,5 @@ sh:
 #### 依赖说明
 
 - A2 依赖业务系统实现 FlowableOrgSpi SPI 提供组织数据（可桥接 sh-iam，未实现时动态审批人发起提示"暂不支持"）
-- B2 依赖 micro-msg 模块；A1/A3/A4 相互独立可并行
+- B2 依赖 micro-msg 模块；批次 A（A1/A2/A3/A4）已全部完成
 - 批次 C 依赖对应批次 A/B 项完成（如 C3 依赖 B2，C5 依赖 B5）

@@ -14,6 +14,7 @@ import com.wkclz.micro.flowable.bean.enums.ApplyStatus;
 import com.wkclz.micro.flowable.bean.enums.ApprovalAction;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
+import com.wkclz.micro.flowable.service.FlowableCallbackService;
 import com.wkclz.web.bean.IdReq;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -44,6 +45,8 @@ public class InstanceHistoryRest {
     private FlowableApplyService applyService;
     @Resource
     private FlowableApprovalService approvalService;
+    @Resource
+    private FlowableCallbackService callbackService;
 
     @Operation(summary = "1.流程实例-分页查询")
     @GetMapping(Route.INSTANCE_PAGE)
@@ -118,6 +121,8 @@ public class InstanceHistoryRest {
         R<Integer> result = flowableClient.getInstance().withdraw(clientReq);
         // 更新申请单状态
         FlowableApply apply = applyService.updateStatusByProcInsId(req.getProcInsId(), ApplyStatus.WITHDRAWN.name());
+        // 状态同步成功后触发流程结束回调（apply 为更新前查到的申请单，null 时内部跳过；内部全量降级）
+        callbackService.onProcessEnd(apply, ApplyStatus.WITHDRAWN);
         // 补写撤回审批意见
         try {
             FlowableApproval approval = new FlowableApproval();

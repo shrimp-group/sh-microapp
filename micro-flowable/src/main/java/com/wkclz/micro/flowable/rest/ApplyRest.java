@@ -27,6 +27,7 @@ import com.wkclz.micro.flowable.bean.resp.ApplyNodeResp;
 import com.wkclz.micro.flowable.bean.resp.ApplyPageResp;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
+import com.wkclz.micro.flowable.service.FlowableCcService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
 import com.wkclz.micro.flowable.service.FlowableProcessService;
 import com.wkclz.redis.helper.RedisIdGenerator;
@@ -59,6 +60,8 @@ public class ApplyRest {
 
 
     @Resource
+    private FlowableCcService ccService;
+    @Resource
     private FlowableClient flowableClient;
     @Resource
     private RedisIdGenerator redisIdGenerator;
@@ -67,9 +70,9 @@ public class ApplyRest {
     @Resource
     private FlowableProcessService processService;
     @Resource
-    private FlowableNodeConfigService nodeConfigService;
-    @Resource
     private FlowableApprovalService approvalService;
+    @Resource
+    private FlowableNodeConfigService nodeConfigService;
 
     @Operation(summary = "1.流程申请-发起")
     @PostMapping(Route.APPLY_CREATE)
@@ -104,6 +107,8 @@ public class ApplyRest {
         applyService.updateByIdSelective(dbApply);
 
         recordSubmit(apply.getId(), instanceResp.getProcessInstanceId(), userCode);
+        // 发起成功后检测抄送节点（内部全量降级，失败不影响发起结果）
+        ccService.detectAndRecord(instanceResp.getProcessInstanceId());
 
         ApplyCreateResp resp = new ApplyCreateResp();
         resp.setApplyCode(applyCode);
@@ -203,6 +208,8 @@ public class ApplyRest {
         applyService.updateByIdSelective(update);
 
         recordSubmit(apply.getId(), result.getData().getProcessInstanceId(), userCode);
+        // 草稿提交成功后检测抄送节点（内部全量降级，失败不影响提交结果）
+        ccService.detectAndRecord(result.getData().getProcessInstanceId());
 
         ApplyCreateResp resp = new ApplyCreateResp();
         resp.setApplyCode(apply.getApplyCode());

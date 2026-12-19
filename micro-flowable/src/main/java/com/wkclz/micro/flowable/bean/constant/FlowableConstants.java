@@ -76,4 +76,15 @@ public final class FlowableConstants {
 
     /** 多实例审批人集合变量名前缀（assignees_ + nodeKey） */
     public static final String ASSIGNEES_VAR_PREFIX = "assignees_";
+
+    // ========== HTTP 回调 ==========
+
+    /** HTTP 回调签名请求头：毫秒时间戳 */
+    public static final String CALLBACK_HEADER_TIMESTAMP = "X-Callback-Timestamp";
+
+    /** HTTP 回调签名请求头：HMAC-SHA256(secret, timestamp + "." + body)，hex 小写 */
+    public static final String CALLBACK_HEADER_SIGN = "X-Callback-Sign";
+
+    /** HTTP 回调请求 Content-Type */
+    public static final String CALLBACK_CONTENT_TYPE = "application/json";
 }
