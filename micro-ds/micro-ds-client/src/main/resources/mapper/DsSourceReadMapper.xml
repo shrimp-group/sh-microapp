@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wkclz.micro.ds.client.mapper.DsSourceReadMapper">
+
+    <!-- 宿主全局开启驼峰转换（map-underscore-to-camel-case），满足转换的字段无需 AS 别名 -->
+    <sql id="columns">
+        id,
+        ds_code,
+        ds_name,
+        db_type,
+        host,
+        port,
+        database_name,
+        username,
+        password,
+        connect_params,
+        readonly,
+        status,
+        sort,
+        create_time,
+        create_by,
+        update_time,
+        update_by,
+        remark,
+        version
+    </sql>
+
+    <select id="selectByCode" resultType="com.wkclz.micro.ds.client.bean.entity.DsSource">
+        SELECT
+            <include refid="columns"/>
+        FROM
+            ds_source
+        WHERE
+            deleted = 0
+            AND ds_code = #{dsCode}
+    </select>
+
+    <select id="selectEnabled" resultType="com.wkclz.micro.ds.client.bean.entity.DsSource">
+        SELECT
+            <include refid="columns"/>
+        FROM
+            ds_source
+        WHERE
+            deleted = 0
+            AND status = 1
+        ORDER BY
+            sort, id
+    </select>
+
+</mapper>

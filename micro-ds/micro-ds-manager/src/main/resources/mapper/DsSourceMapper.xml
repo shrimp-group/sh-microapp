@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wkclz.micro.ds.manager.mapper.DsSourceMapper">
+
+    <!-- 宿主全局开启驼峰转换（map-underscore-to-camel-case），满足转换的字段无需 AS 别名 -->
+    <sql id="columns">
+        id,
+        ds_code,
+        ds_name,
+        db_type,
+        host,
+        port,
+        database_name,
+        username,
+        password,
+        connect_params,
+        readonly,
+        status,
+        sort,
+        create_time,
+        create_by,
+        update_time,
+        update_by,
+        remark,
+        version
+    </sql>
+
+    <select id="selectPageList" resultType="com.wkclz.micro.ds.client.bean.entity.DsSource">
+        SELECT
+            <include refid="columns"/>
+        FROM
+            ds_source
+        WHERE
+            deleted = 0
+            <if test="keyword != null">AND (ds_code LIKE CONCAT('%', #{keyword}, '%') OR ds_name LIKE CONCAT('%', #{keyword}, '%'))</if>
+            <if test="status != null">AND status = #{status}</if>
+            <if test="readonly != null">AND readonly = #{readonly}</if>
+        ORDER BY
+            sort, id
+    </select>
+
+    <select id="selectCountByCode" resultType="long">
+        SELECT
+            COUNT(*)
+        FROM
+            ds_source
+        WHERE
+            ds_code = #{dsCode}
+    </select>
+
+</mapper>
