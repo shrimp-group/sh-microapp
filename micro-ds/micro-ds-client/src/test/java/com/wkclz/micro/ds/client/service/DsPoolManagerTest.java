@@ -307,6 +307,7 @@ class DsPoolManagerTest {
         ReflectionTestUtils.setField(delayed, "routingDataSource", routing());
         ReflectionTestUtils.setField(delayed, "sourceLoader", slowLoader);
         ReflectionTestUtils.setField(delayed, "dsClientConfig", context.getBean(DsClientConfig.class));
+        delayed.startCreator();
 
         // B：取到锁对象后延迟进入 monitor
         Future<DsPoolEntry> holder = workers.submit(() -> delayed.acquire("h2_rw"));

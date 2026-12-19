@@ -1,0 +1,2 @@
+org.springframework.boot.EnvironmentPostProcessor=\
+com.wkclz.micro.ds.client.config.DsEnvironmentPostProcessor

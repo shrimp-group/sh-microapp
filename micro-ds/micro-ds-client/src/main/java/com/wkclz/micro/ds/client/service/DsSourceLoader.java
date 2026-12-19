@@ -1,12 +1,12 @@
 package com.wkclz.micro.ds.client.service;
 
 import com.baomidou.dynamic.datasource.creator.DataSourceProperty;
-import com.baomidou.dynamic.datasource.toolkit.DynamicDataSourceContextHolder;
 import com.wkclz.core.exception.CommonException;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.ds.client.bean.entity.DsSource;
 import com.wkclz.micro.ds.client.bean.enums.DsStatusEnum;
 import com.wkclz.micro.ds.client.bean.enums.DsTypeEnum;
+import com.wkclz.micro.ds.client.config.DsContextAccessor;
 import com.wkclz.micro.ds.client.helper.DsJdbcUrlHelper;
 import com.wkclz.micro.ds.client.helper.DsPasswordHelper;
 import com.wkclz.micro.ds.client.mapper.DsSourceReadMapper;
@@ -14,7 +14,6 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -73,17 +72,11 @@ public class DsSourceLoader {
      * 查询主库：暂存并清空路由栈（嵌套切换时避免串库），查询后按原顺序恢复
      */
     private <T> T queryMain(Supplier<T> query) {
-        List<String> held = new ArrayList<>();
-        for (String key = DynamicDataSourceContextHolder.peek(); key != null; key = DynamicDataSourceContextHolder.peek()) {
-            held.add(key);
-            DynamicDataSourceContextHolder.poll();
-        }
+        List<String> held = DsContextAccessor.captureStack();
         try {
             return query.get();
         } finally {
-            for (int i = held.size() - 1; i >= 0; i--) {
-                DynamicDataSourceContextHolder.push(held.get(i));
-            }
+            DsContextAccessor.restoreStack(held);
         }
     }
 

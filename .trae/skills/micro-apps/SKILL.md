@@ -84,7 +84,10 @@ description: 微应用模块知识总索引——涉及微应用编码、模块�
 micro-dict      ← micro-form, micro-mask, micro-seq
 micro-fileos    ← micro-pdf, micro-wxapp
 micro-points    ← micro-pay
+micro-ds-client ← micro-ds-manager (维护端依赖运行时，变更后 refresh 活跃池)
 ```
+
+> micro-ds 替代 sh-dynamicdb（同一宿主不得同时引入 sh-dynamicdb/micro-dbview）；micro-points/micro-pay 等存量模块不受影响，micro-dbview 迁移另行立项。
 
 ## 触发行为
 

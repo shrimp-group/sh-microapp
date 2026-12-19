@@ -18,9 +18,9 @@ public class DsPoolEntry {
     private final boolean readonly;
 
     /**
-     * 在途引用数，创建即为 1
+     * 在途引用数，建池注册时为 0，等待线程取得建池结果后计入引用
      */
-    private int refCount = 1;
+    private int refCount;
 
     /**
      * 数据源信息变更后标记失效，引用归零即销毁

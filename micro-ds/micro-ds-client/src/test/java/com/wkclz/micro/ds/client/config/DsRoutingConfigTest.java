@@ -25,6 +25,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -114,6 +115,19 @@ class DsRoutingConfigTest {
         assertEquals("1234567890abcdef", config.getAesKey());
         assertEquals(600, config.getIdleSeconds());
         assertEquals(60, config.getEvictIntervalSeconds());
+        assertEquals(5, config.getCreateWaitTimeout());
+        assertEquals(30, config.getFailureCooldownSeconds());
+        assertEquals(64, config.getMaxActiveDataSources());
+    }
+
+    @Test
+    void aesKeyFromYmlShouldWarnForEnvironmentVariableInjection() {
+        // 测试 yml 配置的 aes-key 来源于 applicationConfig 属性源：应产出告警；
+        // Boot 附加的 configurationProperties 适配源被跳过，不作为实际来源
+        String warning = context.getBean(DsAesKeySourceChecker.class).resolveWarning();
+        assertNotNull(warning);
+        assertFalse(warning.contains("configurationProperties"));
+        assertTrue(warning.contains("micro-ds.aes-key"));
     }
 
     @Test

@@ -31,7 +31,7 @@ micro-ds-client（使用方唯一依赖）
     业务代码：dsApi.use("order_db", () -> mapper.xxx())
         ↓
     DsApi（校验编码 → 事务检查 → acquire → push/poll → release）
-        ├─ DsPoolManager（池注册表：懒建池 / 引用计数 / 失效 / 空闲回收 / refresh）
+        ├─ DsPoolManager（池注册表：懒建池（异步 + 限时等待）/ 引用计数 / 失效 / 失败冷却 / 容量上限 LRU / 空闲回收 / refresh）
         │     └─ DsSourceLoader（编码 → 主库 ds_source 只读查询 → 解密 → URL 组装 → DataSourceProperty）
         │           └─ DefaultDataSourceCreator（Druid 建池）
         └─ DynamicRoutingDataSource（@Primary，strict=true，主库为 primary）
@@ -67,9 +67,11 @@ micro-ds-client（使用方唯一依赖）
 
 | 操作 | 语义 |
 |------|------|
-| `acquire(code)` | 未失效引用 +1；已失效销毁旧池重建；不存在则 Loader 校验 → `DefaultDataSourceCreator.createDataSource` → `addDataSource`；建池失败 `log.error` 后透传且不留条目 |
+| `acquire(code)` | 冷却检查 → 未失效引用 +1；已失效销毁旧池重建；不存在则容量检查（超限先 LRU 淘汰）→ 提交异步建池任务并限时等待。建池任务在专用 daemon 线程池（`ds-create-%d`，固定 4 线程）执行：查库 → 建池 → 注册条目（引用 0，等待方取得结果后计入引用）；等待超时抛异常但任务继续，完成后后续访问复用结果（同编码并发首访经 pendingCreates 共享同一次建池）；等待被中断恢复中断标记并抛异常，任务不取消 |
 | `release(entry)` | 引用 -1；已失效且引用归零则销毁 |
 | `refresh(code)` | 标记 stale，引用归零立即销毁；在途操作在旧池上正常完成 |
+| 失败冷却 | 仅建池阶段（`createDataSource`）失败记录冷却起点（编码缺失等校验失败不冷却，避免新建编码立即使用被误伤）；冷却期内 acquire 快速抛异常（含剩余时长），不查库不建池；冷却结束恢复正常流程，建池成功即清除冷却记录；`failure-cooldown-seconds=0` 关闭 |
+| 容量上限 | 提交建池前检查：`pools + pendingCreates ≥ max-active-data-sources` 时在 refCount=0 条目中淘汰 lastAccessTime 最小者（受害条目锁内复核后销毁，log.info 含编码）；全部在途抛异常；被淘汰池再次 use 自动重建；`max-active-data-sources=0` 无上限（主库不在注册表，天然豁免） |
 | 空闲回收 | daemon 调度线程（`ds-evict`）按 `micro-ds.evict-interval-seconds` 扫描，销毁 `refCount=0` 且空闲超过 `micro-ds.idle-seconds` 的条目；`idle-seconds=0` 不启动 |
 
 无效数据源处理矩阵（均不路由默认数据源）：
@@ -78,7 +80,7 @@ micro-ds-client（使用方唯一依赖）
 |------|------|
 | 编码为空 / 与主库路由 key（默认 `master`）相同 | `ValidationException`，不触碰上下文 |
 | 编码不存在 / 已停用 / 已删除 | `ValidationException("数据源[x]不存在或已停用")`，不建池、不压栈 |
-| 建池失败（网络/密码错误） | 异常透传（日志含编码），不压栈，注册表无残留 |
+| 建池失败（网络/密码错误） | 异常透传（日志含编码），不压栈，注册表无残留；进入失败冷却，冷却期内快速失败 |
 | 池已回收（空闲超时） | 下次 `use` 自动重建 |
 | 绕过 `DsApi` 直接 `push` 未建池的 key | strict 模式抛 `CannotFindDataSourceException` |
 
@@ -89,6 +91,14 @@ micro-ds-client（使用方唯一依赖）
 * `DsPasswordHelper`：使用 sh-spring `ConfigCryptoHelper`（AES-GCM，密文 `ENC(...)`，`micro-ds.aes-key` 作口令）；未配置密钥时原样返回并 `log.warn` 一次；已配置时非 `ENC(...)` 的历史明文同样原样返回
 * `DsReadOnlyInterceptor`：`@Intercepts` MyBatis `Executor.update`，当前路由 key 对应池只读 → `ValidationException("数据源[x]为只读，禁止写操作")`，SQL 不下发；主库与未建池 key 放行。对池注册表使用 `ObjectProvider` 延迟获取（避免 SqlSessionFactory 装配期循环依赖）
 * 只读数据源另有会话级只读（连接建立即 `transaction_read_only=1`），绕过 MyBatis 的写法被数据库拒绝
+
+### 跨线程上下文传递（client）
+
+* `DsContextAccessor`：路由栈以 Micrometer `ThreadLocalAccessor` 注册（key `sh.datasource`，常量归集 `DsConstants`），value 为整栈快照（栈顶在前 List）：`getValue` 取出整栈供快照（空栈返回 null）、`setValue` 清空后按原顺序压入（后进先出语义不变）、`reset` 清空；随 client 自动装配注册（同 key 重复注册由 ContextRegistry 替换防重），`@PreDestroy` 注销（同 key 已被顶替时跳过，不误删他人注册）
+* 与 sh-core `IdentityContext`（key `sh.identity`）同机制：sh-web `ContextPropagationConfig` 已为 Boot task executor（线程池/虚拟线程）注册 `ContextPropagatingTaskDecorator`，@Async / executor 任务提交时自动快照、执行前恢复、执行后清理——异步任务内直接执行 Mapper 即路由外层数据源，无需在任务内部重复 `use`
+* 未开启 `use` 的线程快照为空，异步线程恢复后路由主库，不误路由
+* 自建线程池沿用框架既有约定：任务用 `ContextSnapshot.wrap(runnable)` 包装后上下文正确传递，client 不额外封装
+* baomidou 4.6.0 的 `DynamicDataSourceContextHolder` 仅公开 `peek/push/poll/clear`，整栈快照经"peek+poll 取出 → 逆序 push 恢复"实现；`DsSourceLoader` 主库查询挂起路由共用同一实现（`captureStack`/`restoreStack`）
 
 ### 数据源维护（manager）
 
@@ -111,10 +121,11 @@ micro-ds/
 │       ├── DsClientAutoConfig.java
 │       ├── api/DsApi.java                   # 路由入口 use/refresh/options/pooled
 │       ├── bean/
+│       │   ├── constant/DsConstants.java   # 建池线程池/线程名、aes-key 属性源名称等常量
 │       │   ├── dto/                         # DsParam / DsOptionDto
 │       │   ├── entity/DsSource.java
 │       │   └── enums/                       # DsTypeEnum（urlPrefix/driverClassName）/ DsStatusEnum / DsReadonlyEnum
-│       ├── config/                          # DsClientConfig / DsRoutingConfig / DsPrimaryDataSourceProvider / DsEnvironmentPostProcessor
+│       ├── config/                          # DsClientConfig / DsRoutingConfig / DsPrimaryDataSourceProvider / DsEnvironmentPostProcessor / DsAesKeySourceChecker / DsContextAccessor
 │       ├── helper/                          # DsJdbcUrlHelper / DsPasswordHelper
 │       ├── interceptor/DsReadOnlyInterceptor.java
 │       ├── mapper/DsSourceReadMapper.java   # XML: resources/mapper/DsSourceReadMapper.xml
@@ -175,6 +186,7 @@ List<Order> orders = dsApi.use("order_db", () -> orderMapper.selectList(null));
 dsApi.use("order_db", () -> orderMapper.insert(order));
 // 数据源信息变更后（如自行改表）：dsApi.refresh("order_db")
 // 未包裹 use 的调用仍走主库
+// @Async / Boot task executor 任务内直接执行 Mapper，自动路由外层 use 的数据源；自建线程池用 ContextSnapshot.wrap 包装任务
 ```
 
 ### 维护端（需要数据源管理能力）
@@ -204,9 +216,12 @@ dsApi.use("order_db", () -> orderMapper.insert(order));
 
 | 配置 | 所属 | 默认 | 说明 |
 |------|------|------|------|
-| `micro-ds.aes-key` | client | 无 | 密码加解密口令（client 解密、manager 加密）；未配置则明文 |
+| `micro-ds.aes-key` | client | 无 | 密码加解密口令（client 解密、manager 加密）；未配置则明文；**约定仅经环境变量注入**，装配时检测到其他来源输出 `log.warn`（不阻断） |
 | `micro-ds.idle-seconds` | client | 600 | 动态池空闲回收阈值（秒），0 表示不回收（不启动回收线程） |
 | `micro-ds.evict-interval-seconds` | client | 60 | 空闲回收扫描间隔（秒） |
+| `micro-ds.create-wait-timeout` | client | 5 | 建池限时等待秒数，超时抛异常但建池任务继续；0 表示不限时（同步等待至完成） |
+| `micro-ds.failure-cooldown-seconds` | client | 30 | 建池失败冷却秒数，冷却期内快速失败不查库不建池；0 表示关闭熔断 |
+| `micro-ds.max-active-data-sources` | client | 64 | 动态池数量上限，达到上限先淘汰无引用且最久未访问的池；0 表示无上限 |
 | `micro-ds.code-prefix` | manager | `ds_` | 自动生成编码前缀 |
 | `spring.datasource.dynamic.druid.*` | client | starter 默认 | 动态数据源连接池全局参数 |
 | `spring.datasource.dynamic.grace-destroy` | client | false | 销毁池时是否等待活跃连接释放 |
@@ -216,9 +231,11 @@ dsApi.use("order_db", () -> orderMapper.insert(order));
 ## 测试与覆盖率
 
 - `micro-ds-client` 测试以 `SpringApplicationBuilder` 手动启动 `com.wkclz.micro.ds.testsupport.DsClientTestApplication`（H2 主库 `jdbc:h2:mem:main`，`schema-main.sql` 建 `ds_source` 与路由验证表 `t_item`）。**不能使用 `@SpringBootTest`**：sh-spring 的 `EncryptablePropertySource` 不是 `MapPropertySource`，Boot 4.2 的 `SpringBootTestRandomPortContextCustomizer` 会对其强转失败。
-- 动态数据源测试：`testsupport/H2DsSourceLoader`（@Primary，覆盖 `toProperty`，`h2*` 编码指向 H2 内存库，`bad_db` 编码建池必然失败；`load` 计数验证并发仅建池一次），生产代码无测试专用分支。`DsPoolManagerTest` 单上下文覆盖路由内核、只读拦截与旧锁持有者延迟进入的并发窗口（`resolveLock` 为包级钩子）；`DsPoolEvictScheduleTest` 以独立属性启动上下文验证回收线程。
+- 动态数据源测试：`testsupport/H2DsSourceLoader`（@Primary，覆盖 `toProperty`，`h2*` 编码指向 H2 内存库，`bad_db` 编码建池必然失败；`load` 计数验证并发仅建池一次），生产代码无测试专用分支。`DsPoolManagerTest` 单上下文覆盖路由内核、只读拦截与旧锁持有者延迟进入的并发窗口（`resolveLock` 为包级钩子）；`DsPoolResilienceTest` 以独立 manager 实例（上下文 Bean 注入 + 包级 `startCreator`）覆盖建池韧性：慢建池超时与结果复用、`create-wait-timeout=0` 同步语义、等待中断、失败冷却快速失败/过期恢复/开关关闭/成功清除、容量上限 LRU 淘汰/全部在途拒绝/0 无上限/淘汰后重建；`DsPoolEvictScheduleTest` 以独立属性启动上下文验证回收线程。
+- 配置与装配单测：`DsClientConfigTest`（新增配置默认值与 setter）、`DsAesKeySourceCheckerTest`（MockEnvironment 断言来源告警：未配置/环境变量不告警、配置文件来源告警、`configurationProperties` 适配源跳过；真实上下文行为在 `DsRoutingConfigTest` 补充断言）。
+- 跨线程传递测试：`DsContextAccessorTest` 覆盖快照在新线程恢复且 scope 关闭后清理、空栈快照不误路由（恢复后路由主库）、嵌套栈恢复栈序一致（后进先出），以及注册同 key 替换防重与注销时同 key 被顶替跳过。
 - `micro-ds-manager` 测试为纯 Mockito / standalone MockMvc 单测（不依赖 Spring 上下文）：Service mock mapper/dsApi/passwordHelper/routingDataSource；测试连接经包级钩子 `createDataSource` 替换临时池，不建真实连接；REST 用 `MockMvcBuilders.standaloneSetup` 覆盖 7 端点参数绑定与校验失败（manager pom 显式依赖 `spring-boot-starter-validation`）；`BeanCopyCoverageTest` 断言 copy 胶水方法。
-- 质量门禁 `mvn verify`：checkstyle + 两模块 LINE 覆盖率 100%（`*AutoConfig` 排除），共 89 个测试用例。
+- 质量门禁 `mvn verify`：checkstyle + 两模块 LINE 覆盖率 100%（`*AutoConfig` 排除），共 109 个测试用例。
 
 ## 注意事项
 
@@ -227,7 +244,9 @@ dsApi.use("order_db", () -> orderMapper.insert(order));
 3. **只读拦截异常包装**：经 Mapper 调用时异常被 MyBatis 包装为 `MyBatisSystemException → PersistenceException → ValidationException`，sh-web `ErrorHandler` 按原因链还原提示
 4. **密码密文 `ENC(...)` 格式**：sh-spring `ConfigCryptoHelper`（AES-GCM），`micro-ds.aes-key` 作口令；未配置密钥时明文原样处理；已配置密钥时历史明文同样原样返回
 5. **编码与主库路由 key 相同**（默认 `master`）抛 `ValidationException`，避免覆盖主库池
-6. **嵌套与异步**：嵌套 `use` 后进先出；action 在调用线程同步执行；异步线程需在异步任务内部调用 `use`；未包裹 `use` 的调用路由主库
-7. **pooled 仅反映当前实例**：分页/详情回填的 `pooled` 来源于本实例池注册表
+6. **嵌套与异步**：嵌套 `use` 后进先出；action 在调用线程同步执行；@Async / Boot task executor 的异步线程路由栈自动快照传递（key `sh.datasource`，见"跨线程上下文传递"），自建线程池需用 `ContextSnapshot.wrap` 包装任务；未包裹 `use` 的调用路由主库
+7. **建池超时不取消**：`create-wait-timeout` 超时仅当前请求快速失败，建池任务在 `ds-create` 线程池继续执行，最终失败进入冷却、成功则后续访问直接复用
+8. **冷却只覆盖建池失败**：`failure-cooldown-seconds` 仅对 `createDataSource` 阶段失败生效；编码不存在/停用等校验失败不冷却，新建编码可立即使用
+9. **pooled 仅反映当前实例**：分页/详情回填的 `pooled` 来源于本实例池注册表
 
 **最后更新时间**: 2026-12-19
