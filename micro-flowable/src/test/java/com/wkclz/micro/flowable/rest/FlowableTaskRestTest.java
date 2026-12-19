@@ -27,6 +27,7 @@ import com.wkclz.micro.flowable.bean.resp.ApprovalResp;
 import com.wkclz.micro.flowable.bean.resp.ApplyPageResp;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
+import com.wkclz.micro.flowable.service.FlowableCcService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
 import com.wkclz.core.identity.IdentityContext;
 import org.junit.jupiter.api.AfterEach;
@@ -75,6 +76,8 @@ class FlowableTaskRestTest {
     private FlowableApplyService applyService;
     @Mock
     private FlowableNodeConfigService nodeConfigService;
+    @Mock
+    private FlowableCcService ccService;
 
     @InjectMocks
     private FlowableTaskRest rest;
@@ -258,6 +261,8 @@ class FlowableTaskRestTest {
                         && "U001".equals(approval.getApproverId())));
         // 流程仍有活动任务，不更新申请单状态
         verify(applyService, never()).updateStatusByProcInsId(any(), any());
+        // 通过成功后触发抄送检测
+        verify(ccService).detectAndRecord("PI1");
     }
 
     @Test
@@ -327,6 +332,8 @@ class FlowableTaskRestTest {
         assertEquals(1, rest.reject(req).getData());
         verify(approvalService).insert(org.mockito.ArgumentMatchers.argThat(approval ->
                 ApprovalAction.REJECT.name().equals(approval.getAction())));
+        // 驳回成功后触发抄送检测
+        verify(ccService).detectAndRecord("PI1");
     }
 
     @Test

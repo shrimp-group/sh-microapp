@@ -19,6 +19,7 @@ import com.wkclz.micro.flowable.bean.resp.ApprovalResp;
 import com.wkclz.micro.flowable.bean.resp.ApplyPageResp;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
+import com.wkclz.micro.flowable.service.FlowableCcService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
 import com.wkclz.tool.utils.BeanUtil;
 import io.swagger.v3.oas.annotations.Operation;
@@ -52,6 +53,8 @@ public class FlowableTaskRest {
     private FlowableApplyService applyService;
     @Resource
     private FlowableNodeConfigService nodeConfigService;
+    @Resource
+    private FlowableCcService ccService;
 
     @Operation(summary = "1.任务审批-待办分页查询")
     @GetMapping(Route.TASK_TODO_PAGE)
@@ -106,6 +109,8 @@ public class FlowableTaskRest {
         recordApproval(req.getTaskId(), ApprovalAction.APPROVE, req.getComment(), null, task);
         // 若完成后流程已无活动任务，说明流程结束，更新申请单状态为已通过
         updateApplyStatusIfEnded(task != null ? task.getProcessInstanceId() : null, ApplyStatus.APPROVED);
+        // 通过成功后检测抄送节点（内部全量降级，失败不影响审批结果）
+        ccService.detectAndRecord(task != null ? task.getProcessInstanceId() : null);
         return result;
     }
 
@@ -149,6 +154,8 @@ public class FlowableTaskRest {
         TaskResp task = getTaskInfo(req.getTaskId());
         R<Integer> result = flowableClient.getTask().reject(clientReq);
         recordApproval(req.getTaskId(), ApprovalAction.REJECT, req.getComment(), null, task);
+        // 驳回成功后检测抄送节点（重走路径可能再次进入 CC，幂等去重；内部全量降级）
+        ccService.detectAndRecord(task != null ? task.getProcessInstanceId() : null);
         return result;
     }
 

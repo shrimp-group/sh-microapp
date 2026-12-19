@@ -68,6 +68,11 @@ public interface Route {
     // 业务端 - 审批意见
     String APPROVAL_LIST = "/approval/list";
 
+    // 业务端 - 我的抄送
+    String CC_PAGE = "/cc/page";
+    String CC_INFO = "/cc/info";
+    String CC_READ = "/cc/read";
+
     // 异常监控
     String ERROR_PAGE = "/error/page";
     String ERROR_INFO = "/error/info";
