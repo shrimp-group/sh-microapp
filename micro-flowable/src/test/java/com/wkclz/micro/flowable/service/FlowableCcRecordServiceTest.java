@@ -83,6 +83,7 @@ class FlowableCcRecordServiceTest {
     void ccInfoShouldQueryAndMarkReadWhenPresent() {
         CcRecordPageResp info = new CcRecordPageResp();
         info.setProcInsId("PI1");
+        info.setReadFlag(0);
         when(mapper.getInfoById(5L, "U001")).thenReturn(info);
 
         CcRecordPageResp result = service.ccInfo(5L, "U001");

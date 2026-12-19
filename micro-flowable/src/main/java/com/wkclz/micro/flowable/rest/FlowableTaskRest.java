@@ -19,6 +19,7 @@ import com.wkclz.micro.flowable.bean.resp.ApprovalResp;
 import com.wkclz.micro.flowable.bean.resp.ApplyPageResp;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
+import com.wkclz.micro.flowable.service.FlowableCallbackService;
 import com.wkclz.micro.flowable.service.FlowableCcService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
 import com.wkclz.tool.utils.BeanUtil;
@@ -55,6 +56,8 @@ public class FlowableTaskRest {
     private FlowableNodeConfigService nodeConfigService;
     @Resource
     private FlowableCcService ccService;
+    @Resource
+    private FlowableCallbackService callbackService;
 
     @Operation(summary = "1.任务审批-待办分页查询")
     @GetMapping(Route.TASK_TODO_PAGE)
@@ -111,6 +114,9 @@ public class FlowableTaskRest {
         updateApplyStatusIfEnded(task != null ? task.getProcessInstanceId() : null, ApplyStatus.APPROVED);
         // 通过成功后检测抄送节点（内部全量降级，失败不影响审批结果）
         ccService.detectAndRecord(task != null ? task.getProcessInstanceId() : null);
+        // 通过成功后触发节点流转回调（apply 为 null 时内部跳过；内部全量降级）
+        FlowableApply apply = applyService.selectByProcInsId(task != null ? task.getProcessInstanceId() : null);
+        callbackService.onNodeTransition(apply, task, ApprovalAction.APPROVE);
         return result;
     }
 
@@ -156,6 +162,9 @@ public class FlowableTaskRest {
         recordApproval(req.getTaskId(), ApprovalAction.REJECT, req.getComment(), null, task);
         // 驳回成功后检测抄送节点（重走路径可能再次进入 CC，幂等去重；内部全量降级）
         ccService.detectAndRecord(task != null ? task.getProcessInstanceId() : null);
+        // 驳回成功后触发节点流转回调（apply 为 null 时内部跳过；内部全量降级）
+        FlowableApply apply = applyService.selectByProcInsId(task != null ? task.getProcessInstanceId() : null);
+        callbackService.onNodeTransition(apply, task, ApprovalAction.REJECT);
         return result;
     }
 
@@ -291,6 +300,8 @@ public class FlowableTaskRest {
             FlowableApply apply = applyService.updateStatusByProcInsId(procInsId, status.name());
             if (apply != null) {
                 log.info("流程结束，更新申请单状态: applyId={}, status={}", apply.getId(), status);
+                // 状态同步成功后触发流程结束回调（apply 为更新前查到的申请单；内部全量降级，不影响审批语义）
+                callbackService.onProcessEnd(apply, status);
             }
         } catch (Exception e) {
             log.error("检查流程结束状态失败: procInsId={}", procInsId, e);

@@ -38,6 +38,12 @@ public interface Route {
     String ADMIN_DEPLOY_PAGE = "/admin/deploy/page";
     String ADMIN_DEPLOY_REMOVE = "/admin/deploy/remove";
 
+    // 管理端 - 回调配置
+    String CALLBACK_PAGE = "/callback/page";
+    String CALLBACK_CREATE = "/callback/create";
+    String CALLBACK_UPDATE = "/callback/update";
+    String CALLBACK_REMOVE = "/callback/remove";
+
     // 业务端 - 申请
     String APPLY_CREATE = "/apply/create";
     String APPLY_CREATE_DRAFT = "/apply/create_draft";

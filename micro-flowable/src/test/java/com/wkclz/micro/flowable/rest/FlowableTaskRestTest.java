@@ -27,6 +27,7 @@ import com.wkclz.micro.flowable.bean.resp.ApprovalResp;
 import com.wkclz.micro.flowable.bean.resp.ApplyPageResp;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
+import com.wkclz.micro.flowable.service.FlowableCallbackService;
 import com.wkclz.micro.flowable.service.FlowableCcService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
 import com.wkclz.core.identity.IdentityContext;
@@ -78,6 +79,8 @@ class FlowableTaskRestTest {
     private FlowableNodeConfigService nodeConfigService;
     @Mock
     private FlowableCcService ccService;
+    @Mock
+    private FlowableCallbackService callbackService;
 
     @InjectMocks
     private FlowableTaskRest rest;
@@ -242,7 +245,8 @@ class FlowableTaskRestTest {
     @Test
     void completeShouldRecordApprovalAndKeepStatusWhenActive() {
         openIdentity();
-        stubTaskInfo(taskResp());
+        TaskResp task = taskResp();
+        stubTaskInfo(task);
         org.mockito.Mockito.doReturn(R.ok(1)).when(taskClient).complete(any(TaskCompleteReq.class));
         InstanceActiveTaskResp assembly = new InstanceActiveTaskResp();
         assembly.setProcessInstanceId("PI1");
@@ -263,12 +267,16 @@ class FlowableTaskRestTest {
         verify(applyService, never()).updateStatusByProcInsId(any(), any());
         // 通过成功后触发抄送检测
         verify(ccService).detectAndRecord("PI1");
+        // 流程未结束：仅触发节点流转回调，不触发流程结束回调
+        verify(callbackService).onNodeTransition(null, task, ApprovalAction.APPROVE);
+        verify(callbackService, never()).onProcessEnd(any(), any());
     }
 
     @Test
     void completeShouldUpdateApplyStatusWhenProcessEnded() {
         openIdentity();
-        stubTaskInfo(taskResp());
+        TaskResp task = taskResp();
+        stubTaskInfo(task);
         org.mockito.Mockito.doReturn(R.ok(1)).when(taskClient).complete(any(TaskCompleteReq.class));
         org.mockito.Mockito.doReturn(R.ok(List.of())).when(taskClient).activeTaskList(any(ProcInsIdsReq.class));
         FlowableApply apply = new FlowableApply();
@@ -281,6 +289,9 @@ class FlowableTaskRestTest {
 
         assertEquals(1, result.getData());
         verify(applyService).updateStatusByProcInsId("PI1", ApplyStatus.APPROVED.name());
+        // 流程结束：触发流程结束回调（以更新前申请单组装上下文）与节点流转回调
+        verify(callbackService).onProcessEnd(apply, ApplyStatus.APPROVED);
+        verify(callbackService).onNodeTransition(null, task, ApprovalAction.APPROVE);
     }
 
     @Test
@@ -322,7 +333,8 @@ class FlowableTaskRestTest {
     @Test
     void rejectShouldRecordApproval() {
         openIdentity();
-        stubTaskInfo(taskResp());
+        TaskResp task = taskResp();
+        stubTaskInfo(task);
         org.mockito.Mockito.doReturn(R.ok(1)).when(taskClient).reject(any(com.wkclz.flowable.client.bean.req.TaskRejectReq.class));
         TaskRejectReq req = new TaskRejectReq();
         req.setTaskId("T1");
@@ -334,6 +346,8 @@ class FlowableTaskRestTest {
                 ApprovalAction.REJECT.name().equals(approval.getAction())));
         // 驳回成功后触发抄送检测
         verify(ccService).detectAndRecord("PI1");
+        // 驳回成功后触发节点流转回调（REJECT）
+        verify(callbackService).onNodeTransition(null, task, ApprovalAction.REJECT);
     }
 
     @Test
@@ -389,12 +403,15 @@ class FlowableTaskRestTest {
         assertEquals(1, rest.complete(req).getData());
         // task 为 null：updateApplyStatusIfEnded 直接短路，不查活动任务
         verify(taskClient, never()).activeTaskList(any(ProcInsIdsReq.class));
+        // task 为 null：仍触发节点流转回调，nodeKey/nodeName 为 null
+        verify(callbackService).onNodeTransition(null, null, ApprovalAction.APPROVE);
     }
 
     @Test
     void completeShouldSwallowActiveTaskCheckFailure() {
         openIdentity();
-        stubTaskInfo(taskResp());
+        TaskResp task = taskResp();
+        stubTaskInfo(task);
         org.mockito.Mockito.doReturn(R.ok(1)).when(taskClient).complete(any(TaskCompleteReq.class));
         org.mockito.Mockito.doThrow(new IllegalStateException("engine down"))
                 .when(taskClient).activeTaskList(any(ProcInsIdsReq.class));
@@ -403,6 +420,9 @@ class FlowableTaskRestTest {
 
         assertEquals(1, rest.complete(req).getData());
         verify(applyService, never()).updateStatusByProcInsId(any(), any());
+        // 活动任务检查失败：不触发流程结束回调，节点流转回调仍触发
+        verify(callbackService, never()).onProcessEnd(any(), any());
+        verify(callbackService).onNodeTransition(null, task, ApprovalAction.APPROVE);
     }
 
     @Test

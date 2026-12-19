@@ -16,9 +16,11 @@ import com.wkclz.flowable.client.flowable.ProcessDefinitionClient;
 import com.wkclz.flowable.client.flowable.ProcessInstanceClient;
 import com.wkclz.micro.flowable.bean.entity.FlowableApply;
 import com.wkclz.micro.flowable.bean.entity.FlowableApproval;
+import com.wkclz.micro.flowable.bean.enums.ApplyStatus;
 import com.wkclz.micro.flowable.bean.req.InstanceWithdrawReq;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
+import com.wkclz.micro.flowable.service.FlowableCallbackService;
 import com.wkclz.core.identity.IdentityContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,6 +64,8 @@ class InstanceHistoryRestTest {
     private FlowableApplyService applyService;
     @Mock
     private FlowableApprovalService approvalService;
+    @Mock
+    private FlowableCallbackService callbackService;
 
     @InjectMocks
     private InstanceHistoryRest rest;
@@ -191,6 +195,8 @@ class InstanceHistoryRestTest {
                 "PI1".equals(approval.getProcInsId())
                         && Long.valueOf(5L).equals(approval.getApplyId())
                         && "不申请了".equals(approval.getComment())));
+        // 撤回状态同步成功后触发流程结束回调（WITHDRAWN）
+        verify(callbackService).onProcessEnd(apply, ApplyStatus.WITHDRAWN);
     }
 
     @Test
@@ -207,6 +213,8 @@ class InstanceHistoryRestTest {
         assertEquals(1, result.getData());
         verify(approvalService).insert(org.mockito.ArgumentMatchers.argThat(approval ->
                 "PI1".equals(approval.getProcInsId()) && approval.getApplyId() == null));
+        // 申请单未找到：回调以 null 申请单触发，由回调服务内部跳过
+        verify(callbackService).onProcessEnd(null, ApplyStatus.WITHDRAWN);
     }
 
     @Test
