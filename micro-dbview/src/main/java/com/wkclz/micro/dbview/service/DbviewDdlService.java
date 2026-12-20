@@ -2,7 +2,6 @@ package com.wkclz.micro.dbview.service;
 
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.core.identity.IdentityContext;
-import com.wkclz.dynamicdb.DynamicDataSourceHolder;
 import com.wkclz.micro.dbview.bean.dto.*;
 import com.wkclz.micro.dbview.bean.entity.DbviewDatasource;
 import com.wkclz.micro.dbview.bean.enums.SqlType;
@@ -83,15 +82,12 @@ public class DbviewDdlService {
         long startTime = System.currentTimeMillis();
         try {
             CompletableFuture.runAsync(() -> {
-                DynamicDataSourceHolder.set(String.valueOf(datasourceId));
                 try (Connection conn = DataSourceInfo.getConnect(info);
                      Statement stmt = conn.createStatement()) {
                     stmt.execute(ddl);
                 } catch (Exception e) {
                     log.error("DDL 执行失败, datasourceId: {}", datasourceId, e);
                     throw new RuntimeException(e.getMessage(), e);
-                } finally {
-                    DynamicDataSourceHolder.clear();
                 }
             }).join();
 

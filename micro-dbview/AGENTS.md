@@ -7,7 +7,7 @@
 | 属性 | 值 |
 |------|------|
 | API 前缀 | `/micro-dbview` |
-| 核心依赖 | sh-mybatis, sh-dynamicdb, sh-redis |
+| 核心依赖 | sh-mybatis, sh-redis |
 
 ## 核心能力
 
@@ -131,13 +131,9 @@
 
 **COMMENT_COLUMN 自动补全**：修改字段注释时，若未提供 columnType，后端自动从元数据获取当前字段类型和 nullable 属性，生成完整 MODIFY COLUMN 语句。
 
-## sh-dynamicdb 集成
+## 目标库直连说明
 
-本模块通过实现 `DynamicDataSourceFactory` 接口集成 sh-dynamicdb：
-
-- `DbviewDataSourceFactory`：根据 datasourceId 从 `dbview_datasource` 表加载配置创建数据源
-- 所有对目标数据库的操作在独立线程中执行，通过 `DynamicDataSourceHolder.set(key)` + try/finally 清理
-- 数据源配置变更时自动销毁旧连接池
+对目标库的全部操作经 sh-mybatis `DataSourceInfo.getConnect()` 独立静态 Druid 连接池直连（按 url+user+password 建池，非 MyBatis 路由数据源）；连接池随配置变更按新 key 重建。
 
 ## 安全设计
 

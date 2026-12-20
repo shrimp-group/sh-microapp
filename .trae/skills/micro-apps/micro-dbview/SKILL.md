@@ -18,7 +18,7 @@ micro-dbview 是数据库管理工具微应用模块。当需要实现数据源�
 
 ### 关键设计
 
-1. **sh-dynamicdb 集成**: DbviewDataSourceFactory 实现 DynamicDataSourceFactory，通过 DynamicDataSourceHolder 在独立线程中切换数据源
+1. **目标库直连**: 经 sh-mybatis DataSourceInfo.getConnect() 独立静态 Druid 池直连目标库（按 url+user+password 建池，非 MyBatis 路由数据源）
 2. **三级权限模型**: READ_ONLY → READ_WRITE → DDL，按用户+数据源粒度控制
 3. **元数据查询**: 使用 JDBC 直接查询 INFORMATION_SCHEMA，不走 MyBatis
 4. **SQL 执行**: 权限校验 → 类型解析 → 危险检测 → 执行 → 历史记录

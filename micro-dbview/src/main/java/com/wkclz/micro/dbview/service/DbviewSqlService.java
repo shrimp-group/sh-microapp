@@ -3,7 +3,6 @@ package com.wkclz.micro.dbview.service;
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.core.identity.IdentityContext;
-import com.wkclz.dynamicdb.DynamicDataSourceHolder;
 import com.wkclz.micro.dbview.bean.dto.SqlExecuteRequest;
 import com.wkclz.micro.dbview.bean.dto.SqlResult;
 import com.wkclz.micro.dbview.bean.entity.DbviewDatasource;
@@ -84,14 +83,11 @@ public class DbviewSqlService {
 
         try {
             SqlResult result = CompletableFuture.supplyAsync(() -> {
-                DynamicDataSourceHolder.set(String.valueOf(datasourceId));
                 try (Connection conn = DataSourceInfo.getConnect(info)) {
                     return doExecute(conn, sql, sqlType, maxRows);
                 } catch (SQLException e) {
                     log.error("SQL 执行失败, datasourceId: {}, sqlType: {}", datasourceId, sqlType, e);
                     throw new RuntimeException(e.getMessage(), e);
-                } finally {
-                    DynamicDataSourceHolder.clear();
                 }
             }).join();
 

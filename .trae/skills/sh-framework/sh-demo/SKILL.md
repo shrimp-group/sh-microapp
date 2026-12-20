@@ -366,4 +366,4 @@ spring:
 - @Blob大字段分离查询
 - SQL注入防护（ORDER BY白名单校验）
 
-按需引入其他模块可获得更多能力：sh-redis(缓存/锁)、sh-web(全局异常处理/用户名自动填充/标准Bean)、sh-mqtt(MQTT消息)、sh-xxljob(定时任务)、sh-dynamicdb(动态数据源)。
+按需引入其他模块可获得更多能力：sh-redis(缓存/锁)、sh-web(全局异常处理/用户名自动填充/标准Bean)、sh-mqtt(MQTT消息)、sh-xxljob(定时任务)。

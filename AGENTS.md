@@ -41,7 +41,7 @@
 │                    sh-framework (基础框架)                     │
 │                                                              │
 │  sh-bom    sh-core    sh-tool    sh-mybatis    sh-web        │
-│  sh-redis  sh-spring  sh-mqtt    sh-dynamicdb  sh-xxljob     │
+│  sh-redis  sh-spring  sh-mqtt    sh-xxljob                   │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -244,7 +244,6 @@ public class XxxRest {
 | `sh-redis` | Redis | RedisHelper、RedisLock、RedisMessageQueue |
 | `sh-spring` | Spring 扩展 | SpringContextHolder、SnowflakeHelper、MailUtil |
 | `sh-mqtt` | MQTT | @MqttController、MqttProducer |
-| `sh-dynamicdb` | 动态数据源 | 运行时切换数据源 |
 | `sh-xxljob` | 定时任务 | @XxlJob 注解开发 |
 
 ### 模块间依赖

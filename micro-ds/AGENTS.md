@@ -2,7 +2,7 @@
 
 ## 模块概述
 
-micro-ds 是 sh-microapp 微应用集合中的动态数据源模块，底层使用 baomidou dynamic-datasource starter，**不使用注解路由**（无 @DS/@DSTransactional），数据源仅在调用时按编码动态指定。整体替代 sh-dynamicdb，数据源无效时抛异常，绝不路由默认数据源。
+micro-ds 是 sh-microapp 微应用集合中的动态数据源模块，底层使用 baomidou dynamic-datasource starter，**不使用注解路由**（无 @DS/@DSTransactional），数据源仅在调用时按编码动态指定，数据源无效时抛异常，绝不路由默认数据源。
 
 - **GroupId**: `com.wkclz.microapp`
 - **父工程**: `micro-ds`（聚合，无代码）
@@ -11,11 +11,6 @@ micro-ds 是 sh-microapp 微应用集合中的动态数据源模块，底层使�
   - `micro-ds-manager`：包 `com.wkclz.micro.ds.manager`，API 前缀 `/micro-ds`，数据源信息维护，变更后调用 client 刷新活跃池
 - **数据表**: `ds_source`（主库）
 - **设计文档**: `.trae/specs/design-dynamic-datasource-module/spec.md`
-
-替代 sh-dynamicdb 的说明与互斥约束：
-
-* micro-ds 上线后 sh-dynamicdb 进入待废弃状态；其唯一依赖方 micro-dbview 需另行迁移（迁移不在本模块范围），迁移完成后再删除 sh-dynamicdb
-* micro-ds-client 与 sh-dynamicdb 都会装配 `@Primary DynamicRoutingDataSource`，同一宿主**不得同时引入** sh-dynamicdb 或 micro-dbview
 
 ## 架构设计
 
@@ -203,7 +198,6 @@ dsApi.use("order_db", () -> orderMapper.insert(order));
 
 ### 约束
 
-* 宿主不得同时引入 sh-dynamicdb 或 micro-dbview（均装配 `@Primary DynamicRoutingDataSource`，会冲突）
 * 数据源统一经 `DsApi` 路由，不直接操作 `DynamicDataSourceContextHolder`
 * 跨数据源写操作不在同一事务内进行（事务内切换数据源直接抛异常）
 * 数据源编码为空/不存在/停用/建池失败一律抛异常，不回退主库
@@ -249,4 +243,4 @@ dsApi.use("order_db", () -> orderMapper.insert(order));
 8. **冷却只覆盖建池失败**：`failure-cooldown-seconds` 仅对 `createDataSource` 阶段失败生效；编码不存在/停用等校验失败不冷却，新建编码可立即使用
 9. **pooled 仅反映当前实例**：分页/详情回填的 `pooled` 来源于本实例池注册表
 
-**最后更新时间**: 2026-12-19
+**最后更新时间**: 2026-12-20

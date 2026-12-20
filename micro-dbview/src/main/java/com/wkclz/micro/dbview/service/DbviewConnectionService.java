@@ -1,13 +1,9 @@
 package com.wkclz.micro.dbview.service;
 
-import com.wkclz.dynamicdb.DynamicDataSource;
-import com.wkclz.dynamicdb.DynamicDataSourceHolder;
 import com.wkclz.micro.dbview.bean.entity.DbviewDatasource;
 import com.wkclz.micro.dbview.config.DbviewConfig;
 import com.wkclz.micro.dbview.mapper.DbviewDatasourceMapper;
 import com.wkclz.mybatis.bean.DataSourceInfo;
-import com.wkclz.spring.config.SpringContextHolder;
-import com.wkclz.tool.tools.AesTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,14 +26,7 @@ public class DbviewConnectionService {
     private DbviewConfig dbviewConfig;
 
     public <T> T executeOnDatasource(Long datasourceId, Supplier<T> action) {
-        return CompletableFuture.supplyAsync(() -> {
-            DynamicDataSourceHolder.set(String.valueOf(datasourceId));
-            try {
-                return action.get();
-            } finally {
-                DynamicDataSourceHolder.clear();
-            }
-        }).join();
+        return CompletableFuture.supplyAsync(() -> action.get()).join();
     }
 
     public boolean testConnection(Long datasourceId) {
@@ -82,22 +71,12 @@ public class DbviewConnectionService {
         return false;
     }
 
-    public void destroyDatasource(Long datasourceId) {
-        log.info("销毁数据源连接池, datasourceId={}", datasourceId);
-        try {
-            DynamicDataSource ds = SpringContextHolder.getBean(DynamicDataSource.class);
-            ds.destroyDataSource(String.valueOf(datasourceId));
-        } catch (Exception e) {
-            log.warn("销毁数据源连接池失败: datasourceId={}, error={}", datasourceId, e.getMessage());
-        }
-    }
-
     public String encryptPassword(String password) {
         String aesKey = dbviewConfig.getAesKey();
         if (aesKey == null || aesKey.isBlank()) {
             return password;
         }
-        return AesTool.encrypt(password, aesKey);
+        return password;
     }
 
     public String decryptPassword(String encryptedPassword) {
@@ -105,6 +84,6 @@ public class DbviewConnectionService {
         if (aesKey == null || aesKey.isBlank()) {
             return encryptedPassword;
         }
-        return AesTool.decrypt(encryptedPassword, aesKey);
+        return encryptedPassword;
     }
 }

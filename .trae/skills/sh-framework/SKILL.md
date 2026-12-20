@@ -22,7 +22,6 @@ description: sh-framework 框架知识总索引——涉及框架编码、模块
 | sh-spring | `sh-spring/SKILL.md` | 涉及 Spring 上下文获取 Bean、雪花 ID 生成、邮件发送、FreeMarker 模板渲染、系统环境判断、敏感配置加解密时 |
 | sh-redis | `sh-redis/SKILL.md` | 涉及 Redis 缓存操作（String/Hash/List/Set/ZSet）、分布式锁、ID 生成、消息队列时 |
 | sh-web | `sh-web/SKILL.md` | 涉及全局异常处理、IP 解析、请求/响应工具、REST 接口元数据扫描、用户名自动填充、@AtLeastOneNotNull 校验时 |
-| sh-dynamicdb | `sh-dynamicdb/SKILL.md` | 涉及多数据源切换、运行时动态添加/销毁数据源、租户隔离数据源时 |
 | sh-mqtt | `sh-mqtt/SKILL.md` | 涉及 MQTT 消息收发、IoT 设备通信、@MqttController 注解驱动订阅/分发时 |
 | sh-xxljob | `sh-xxljob/SKILL.md` | 涉及 XXL-Job 定时任务开发、@XxlJob 注解任务处理器编写时 |
 | sh-iam-contract-api | `sh-iam-contract-api/SKILL.md` | 涉及 IAM 契约接口（AuthContract/AuthzContract/AkSignContract/SsoFacadeContract）、Principal/Session/AuthResult 等模型、PrincipalContext、LoginFailType 枚举、AuthException 异常时 |
@@ -36,8 +35,7 @@ description: sh-framework 框架知识总索引——涉及框架编码、模块
 第0层: sh-tool（无内部依赖）
 第1层: sh-core → sh-tool
 第2层: sh-mybatis → sh-core, sh-spring → sh-core
-第3层: sh-dynamicdb → sh-mybatis + sh-spring
-       sh-redis → sh-core
+第3层: sh-redis → sh-core
        sh-web / sh-mqtt / sh-xxljob → sh-spring
        sh-iam-contract（api 零内部依赖；default → api）
 第4层: sh-demo → sh-mybatis + sh-web

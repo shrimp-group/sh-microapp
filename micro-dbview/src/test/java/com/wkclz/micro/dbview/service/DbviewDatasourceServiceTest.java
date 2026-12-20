@@ -171,7 +171,6 @@ class DbviewDatasourceServiceTest {
         DbviewDatasource result = service.update(entity);
         assertEquals("new-enc", result.getPassword());
         verify(mapper).updateByIdSelective(old);
-        verify(connectionService).destroyDatasource(1L);
     }
 
     @Test
@@ -224,6 +223,5 @@ class DbviewDatasourceServiceTest {
         DbviewDatasource result = service.remove(entity);
         assertSame(old, result);
         verify(mapper).deleteByIdEntity(old);
-        verify(connectionService).destroyDatasource(2L);
     }
 }

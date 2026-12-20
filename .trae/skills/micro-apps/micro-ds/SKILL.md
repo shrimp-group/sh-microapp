@@ -7,7 +7,7 @@ description: 动态数据源模块——涉及多数据源按编码路由、数�
 
 ## 模块定位
 
-两级模块（父 `micro-ds` 聚合）：`micro-ds-client`（运行时，使用方唯一依赖，对数据库仅读取 `ds_source`）+ `micro-ds-manager`（维护端，依赖 client，API 前缀 `/micro-ds`）。底层 baomidou dynamic-datasource starter，无注解路由；整体替代 sh-dynamicdb（宿主不得同时引入 sh-dynamicdb/micro-dbview）。详细知识见 [micro-ds/AGENTS.md](../../../../micro-ds/AGENTS.md) 与 [.trae/specs/design-dynamic-datasource-module/spec.md](../../../specs/design-dynamic-datasource-module/spec.md)。
+两级模块（父 `micro-ds` 聚合）：`micro-ds-client`（运行时，使用方唯一依赖，对数据库仅读取 `ds_source`）+ `micro-ds-manager`（维护端，依赖 client，API 前缀 `/micro-ds`）。底层 baomidou dynamic-datasource starter，无注解路由。详细知识见 [micro-ds/AGENTS.md](../../../../micro-ds/AGENTS.md) 与 [.trae/specs/design-dynamic-datasource-module/spec.md](../../../specs/design-dynamic-datasource-module/spec.md)。
 
 ## client 公共 API（`com.wkclz.micro.ds.client.api.DsApi`）
 

@@ -1,7 +1,6 @@
 package com.wkclz.micro.dbview.service;
 
 import com.wkclz.core.exception.ValidationException;
-import com.wkclz.dynamicdb.DynamicDataSourceHolder;
 import com.wkclz.micro.dbview.bean.dto.ColumnInfo;
 import com.wkclz.micro.dbview.bean.dto.IndexInfo;
 import com.wkclz.micro.dbview.bean.dto.TableDetail;
@@ -233,14 +232,11 @@ public class DbviewMetadataService {
         info.setPassword(password);
 
         return CompletableFuture.supplyAsync(() -> {
-            DynamicDataSourceHolder.set(String.valueOf(datasourceId));
             try (Connection conn = DataSourceInfo.getConnect(info)) {
                 return action.apply(conn);
             } catch (SQLException e) {
                 log.error("数据库操作失败, datasourceId: {}", datasourceId, e);
                 throw new RuntimeException("数据库操作失败: " + e.getMessage(), e);
-            } finally {
-                DynamicDataSourceHolder.clear();
             }
         }).join();
     }

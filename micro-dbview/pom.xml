@@ -19,10 +19,6 @@
         </dependency>
         <dependency>
             <groupId>com.wkclz.framework</groupId>
-            <artifactId>sh-dynamicdb</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.wkclz.framework</groupId>
             <artifactId>sh-redis</artifactId>
         </dependency>
         <dependency>

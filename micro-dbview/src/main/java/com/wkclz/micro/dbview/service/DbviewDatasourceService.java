@@ -62,7 +62,6 @@ public class DbviewDatasourceService extends BaseService<DbviewDatasource, Dbvie
         }
         DbviewDatasource.copyIfNotNull(entity, oldEntity);
         updateByIdSelective(oldEntity);
-        connectionService.destroyDatasource(entity.getId());
         return oldEntity;
     }
 
@@ -73,7 +72,6 @@ public class DbviewDatasourceService extends BaseService<DbviewDatasource, Dbvie
             throw ValidationException.of(ResultCode.RECORD_NOT_EXIST);
         }
         deleteById(oldEntity);
-        connectionService.destroyDatasource(entity.getId());
         return oldEntity;
     }
 
