@@ -1,7 +1,6 @@
 package com.wkclz.micro.config.client.service;
 
 import com.wkclz.micro.config.client.bean.dto.ConfigSnapshot;
-import com.wkclz.micro.config.client.bean.enums.ConfigType;
 import com.wkclz.micro.config.client.config.ConfigPropertySource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.InitializingBean;
@@ -14,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Description: 配置快照内存容器（key→快照），装配时 adopt 启动期注册的 ConfigPropertySource 活跃值视图保证同源；
- * manager 落库后直接调用 update/remove，PropertySource 实例不变、内容原地生效
+ * 运行时变更经 ConfigSnapshotReloader 查库全量刷新（DB 为唯一事实源），PropertySource 实例不变、内容原地生效
  * @author wangkaicun
  */
 @Slf4j
@@ -27,6 +26,11 @@ public class ConfigSnapshotHolder implements InitializingBean {
      * 活跃值视图：装配时 adopt 自启动期注册的 ConfigPropertySource，保证与 Environment 解析同源
      */
     private Map<String, String> values = new ConcurrentHashMap<>();
+
+    /**
+     * 是否已 adopt 启动期 PropertySource（未 adopt 时运行时刷新跳过）
+     */
+    private boolean adopted;
 
     /**
      * 启动期暂存：EnvironmentPostProcessor 加载的快照与属性源（context 装配时由 holder 取走后清空）
@@ -68,6 +72,7 @@ public class ConfigSnapshotHolder implements InitializingBean {
         ConfigPropertySource propertySource = takeStartupPropertySource();
         if (propertySource != null) {
             this.values = propertySource.valueView();
+            this.adopted = true;
         }
         List<ConfigSnapshot> startup = takeStartupSnapshots();
         if (startup != null) {
@@ -76,7 +81,7 @@ public class ConfigSnapshotHolder implements InitializingBean {
     }
 
     /**
-     * 全量加载（清空重建），启动期使用
+     * 全量加载（清空重建），启动期装配与运行时刷新共用
      */
     public void loadAll(List<ConfigSnapshot> list) {
         snapshots.clear();
@@ -89,19 +94,10 @@ public class ConfigSnapshotHolder implements InitializingBean {
     }
 
     /**
-     * 按 key 更新快照（幂等），manager 落库后调用
+     * 是否已 adopt 启动期 PropertySource（未 adopt 时运行时刷新跳过）
      */
-    public void update(String key, String value, ConfigType type) {
-        snapshots.put(key, new ConfigSnapshot(key, value, type));
-        values.put(key, value);
-    }
-
-    /**
-     * 按 key 移除快照（幂等），manager 删除配置后调用；含默认值占位符的 @Value 刷新时自动回退 default
-     */
-    public void remove(String key) {
-        snapshots.remove(key);
-        values.remove(key);
+    public boolean isAdopted() {
+        return adopted;
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.wkclz.micro.config.client.api;
 
 import com.wkclz.core.exception.ValidationException;
+import com.wkclz.micro.config.client.bean.dto.ConfigSnapshot;
 import com.wkclz.micro.config.client.bean.enums.ConfigType;
 import com.wkclz.micro.config.client.service.ConfigSnapshotHolder;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,21 +24,22 @@ class ConfigApiTest {
     @BeforeEach
     void setUp() {
         ConfigSnapshotHolder holder = new ConfigSnapshotHolder();
-        holder.update("cfg.str", "hello", ConfigType.STRING);
-        holder.update("cfg.int", "42", ConfigType.INT);
-        holder.update("cfg.long", "9999999999", ConfigType.LONG);
-        holder.update("cfg.double", "3.14", ConfigType.DOUBLE);
-        holder.update("cfg.bool.true", "true", ConfigType.BOOLEAN);
-        holder.update("cfg.bool.false", "FALSE", ConfigType.BOOLEAN);
-        holder.update("cfg.bool.bad", "yes", ConfigType.BOOLEAN);
-        holder.update("cfg.int.bad", "abc", ConfigType.INT);
-        holder.update("cfg.long.bad", "abc", ConfigType.LONG);
-        holder.update("cfg.double.bad", "abc", ConfigType.DOUBLE);
-        holder.update("cfg.json", "[\"a\",\"b\"]", ConfigType.JSON);
-        holder.update("cfg.json.bad", "{not-array", ConfigType.JSON);
-        holder.update("cfg.json.null", "null", ConfigType.JSON);
-        holder.update("cfg.csv", " a , b ,, c ", ConfigType.STRING);
-        holder.update("cfg.blank", "  ", ConfigType.STRING);
+        holder.loadAll(List.of(
+            new ConfigSnapshot("cfg.str", "hello", ConfigType.STRING),
+            new ConfigSnapshot("cfg.int", "42", ConfigType.INT),
+            new ConfigSnapshot("cfg.long", "9999999999", ConfigType.LONG),
+            new ConfigSnapshot("cfg.double", "3.14", ConfigType.DOUBLE),
+            new ConfigSnapshot("cfg.bool.true", "true", ConfigType.BOOLEAN),
+            new ConfigSnapshot("cfg.bool.false", "FALSE", ConfigType.BOOLEAN),
+            new ConfigSnapshot("cfg.bool.bad", "yes", ConfigType.BOOLEAN),
+            new ConfigSnapshot("cfg.int.bad", "abc", ConfigType.INT),
+            new ConfigSnapshot("cfg.long.bad", "abc", ConfigType.LONG),
+            new ConfigSnapshot("cfg.double.bad", "abc", ConfigType.DOUBLE),
+            new ConfigSnapshot("cfg.json", "[\"a\",\"b\"]", ConfigType.JSON),
+            new ConfigSnapshot("cfg.json.bad", "{not-array", ConfigType.JSON),
+            new ConfigSnapshot("cfg.json.null", "null", ConfigType.JSON),
+            new ConfigSnapshot("cfg.csv", " a , b ,, c ", ConfigType.STRING),
+            new ConfigSnapshot("cfg.blank", "  ", ConfigType.STRING)));
         api = new ConfigApi();
         ReflectionTestUtils.setField(api, "holder", holder);
     }

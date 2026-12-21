@@ -112,7 +112,7 @@
 | `micro-dag` | 业务编排 | `/micro-dag` | DAG 定义/发布、分布式对等调度、失败重试、人工干预治理、节点分类（SYSTEM/DEMO/BUSINESS）、系统节点 handler 化（开始/结束/分支/定时器，定时器支持延时与 cron）、开始节点时间驱动（cron 事件驱动精确调度 + 发布刷新广播 + 低频兜底校对）、发起后即时唤醒调度、handler 显式失败语义（NodeResult.fail）、过程日志上报（NODE_LOG/log_text）、图形编排设计器（sh-dag-ui） |
 | `micro-shorturl` | 短网址 | `/micro-shorturl` | 短链生成/公开跳转(/d/*)/访问统计(PV/UV)/管理端 |
 | `micro-ds` | 动态数据源（client 运行时 + manager 维护） | `/micro-ds` | `DsApi.use` 按编码路由、懒建池/空闲回收、只读强制；数据源维护 REST/管理页 |
-| `micro-config` | 配置中心 | `/micro-config` | 配置项维护（key/value/type/desc/nullable/验证正则/SpEL 验证函数）、变更历史（旧值/新值）、client 运行时 ConfigApi、@Value 动态刷新（模拟 Apollo，单实例进程内事件） |
+| `micro-config` | 配置中心 | `/micro-config` | 配置项维护（key/value/type/desc/nullable/验证正则/SpEL 验证函数）、变更历史（旧值/新值）、client 运行时 ConfigApi、@Value 动态刷新（模拟 Apollo：变更信号事件 + client 自查 DB 重拉 + 轮询兜底） |
 
 ---
 
@@ -254,7 +254,7 @@ micro-dict ← micro-form/micro-mask/micro-seq (字典选项/脱敏字典/序列
 micro-fileos ← micro-wxapp/micro-wxmp (FileosSignApi 签名头像)、micro-material (FileosDeleteApi/FileosSignApi)
 micro-points ← micro-pay (积分支付/退款积分回退)
 micro-ds-client ← micro-ds-manager (维护端依赖运行时，数据源变更后 refresh 活跃池)
-micro-config-client ← micro-config-manager (维护端依赖运行时，变更后 afterCommit 同步快照 + 进程内事件刷新 @Value)
+micro-config-client ← micro-config-manager (维护端依赖运行时，变更后 afterCommit 仅发布信号事件，client 自查 DB 重拉快照并刷新 @Value)
 sh-flowable-client ← micro-flowable (流程引擎对接，外部工程 com.wkclz.flowable:sh-flowable-client:1.0.0-SNAPSHOT)
 ```
 

@@ -2,13 +2,13 @@
 
 ## 模块概述
 
-micro-config 是 sh-microapp 微应用集合中的配置中心模块，模拟 Apollo 核心能力：配置项统一维护（校验链 + 变更历史）、启动期配置快照注入 Environment、`ConfigApi` 编程式取值、`@Value` 动态刷新（变更无需重启）。当前为**单实例部署语义**（manager 与 client 同进程，进程内 Spring 事件通知，多实例广播为未来扩展点）。
+micro-config 是 sh-microapp 微应用集合中的配置中心模块，模拟 Apollo 核心能力：配置项统一维护（校验链 + 变更历史）、启动期配置快照注入 Environment、`ConfigApi` 编程式取值、`@Value` 动态刷新（变更无需重启）。刷新机制：manager 变更后发布进程内信号事件，client 自行查库全量重拉快照并刷新 `@Value`，另加低频轮询兜底（事件丢失可追平）；DB 为唯一事实源。
 
 - **GroupId**: `com.wkclz.microapp`
 - **父工程**: `micro-config`（聚合，无代码）
 - **二级模块与依赖方向**: `micro-config-manager → micro-config-client`（client 不依赖 manager）
   - `micro-config-client`：包 `com.wkclz.micro.config.client`，运行时能力——配置快照加载、`ConfigApi` 取值、`@Value` 动态刷新；使用方唯一依赖
-  - `micro-config-manager`：包 `com.wkclz.micro.config.manager`，API 前缀 `/micro-config`，配置项维护端，变更后同步 client 快照并发布刷新事件
+  - `micro-config-manager`：包 `com.wkclz.micro.config.manager`，API 前缀 `/micro-config`，配置项维护端，变更后 afterCommit 仅发布进程内信号事件
 - **数据表**: `config_item`（配置项主表）、`config_history`（变更历史表）
 - **设计文档**: `.trae/specs/add-config-center/spec.md`
 
@@ -21,11 +21,14 @@ micro-config-manager（维护端）
     ConfigItemRest / ConfigHistoryRest
         → ConfigItemService（校验链 → 落库 → 变更历史（同事务）→ afterCommit）
         → ConfigVerifyHelper（非空 → 正则 → SpEL 函数）
-        │ afterCommit：configSnapshotHolder.update/remove + publishEvent(ConfigRefreshEvent)
+        │ afterCommit：publishEvent(ConfigRefreshEvent)（仅信号，无 payload）
         ↓ 依赖
 micro-config-client（使用方唯一依赖）
     ConfigSnapshotHolder（内存快照容器，adopt 启动期 PropertySource 活跃值视图）
-    ConfigRefreshListener（@EventListener → resolveEmbeddedValue 重解析 → 反射刷新 @Value）
+    ConfigSnapshotLoader（共用原生 JDBC 全量加载器，EPP 启动期与运行时刷新共用）
+    ConfigSnapshotReloader（信号/轮询触发 → 查库全量重拉 → diff 变更 keys → holder.loadAll）
+    ConfigPollingRefresher（低频轮询兜底，daemon 单线程，间隔 micro-config.refresh-interval）
+    ConfigRefreshListener（@EventListener 收到信号 → reloader.reload → 按 diff keys 刷新 @Value）
 ```
 
 client 启动链路：
@@ -33,7 +36,7 @@ client 启动链路：
 ```
 宿主启动
   → spring.factories 注册的 ConfigEnvironmentPostProcessor（早于容器装配）
-      读 spring.datasource.* 原生 JDBC 全量拉取 config_item（deleted=0）
+      经共用加载器 ConfigSnapshotLoader 读 spring.datasource.* 原生 JDBC 全量拉取 config_item（deleted=0）
       → ConfigPropertySource（microConfigPropertySource）addFirst 最高优先级
       → ConfigSnapshotHolder.offerStartup 静态暂存
   → 容器装配：ConfigSnapshotHolder.afterPropertiesSet adopt 属性源活跃值视图 + 填充快照
@@ -46,6 +49,7 @@ client 启动链路：
 | 同源 adopt | PropertySource 的 source 即 holder 活跃值视图（同一 Map），快照更新与 Environment 解析同源，PropertySource 实例不变、内容原地生效 |
 | 启动容错 | `spring.datasource.url` 缺失或 JDBC 异常均 `log.warn` 跳过，配置中心缺失不阻断宿主启动 |
 | 高频取值 | `ConfigApi` 直读内存快照 Map，无每次 DB 查询 |
+| 运行时刷新 | 信号事件（afterCommit）+ 轮询兜底 → `ConfigSnapshotReloader` 查库全量重拉并 diff 变更 keys → `holder.loadAll` → 按 diff keys 刷新 `@Value` |
 | 类型解析 | 值类型依据 `ConfigType`（STRING/INT/LONG/DOUBLE/BOOLEAN/JSON/TEXT），数值/布尔解析失败抛 `ValidationException` |
 
 ## 目录结构
@@ -60,16 +64,20 @@ micro-config/
 │       ├── ConfigClientAutoConfig.java      # @AutoConfiguration + @ComponentScan（无 Mapper）
 │       ├── api/ConfigApi.java               # 编程式取值（get/getString/getInt/getLong/getDouble/getBoolean/getList）
 │       ├── config/
-│       │   ├── ConfigEnvironmentPostProcessor.java  # spring.factories 注册；启动期 JDBC 快照 + addFirst
+│       │   ├── ConfigEnvironmentPostProcessor.java  # spring.factories 注册；经共用加载器启动期 JDBC 快照 + addFirst
+│       │   ├── ConfigSnapshotLoader.java    # 共用原生 JDBC 全量加载器（读 spring.datasource.*，启动期与运行时刷新共用）
 │       │   └── ConfigPropertySource.java    # microConfigPropertySource（活跃值视图）
-│       ├── service/ConfigSnapshotHolder.java # 内存快照容器（adopt/update/remove/get/valueView）
+│       ├── service/
+│       │   ├── ConfigSnapshotHolder.java    # 内存快照容器（adopt/loadAll/get/valueView/isAdopted）
+│       │   └── ConfigSnapshotReloader.java  # 查库全量重拉 → diff 变更 keys → loadAll（ReentrantLock 防并发）
 │       ├── refresh/
 │       │   ├── ConfigValueProcessor.java    # BeanPostProcessor 扫描记录 @Value 注入点
-│       │   ├── ConfigRefreshListener.java   # 事件监听 → resolveEmbeddedValue → 反射赋值
+│       │   ├── ConfigRefreshListener.java   # 事件监听 → reload → 按 diff keys 反射赋值（公开 refresh(keys)）
+│       │   ├── ConfigPollingRefresher.java  # 轮询兜底：daemon 单线程定时 reload，间隔 micro-config.refresh-interval
 │       │   └── SpringValue.java             # 注入点记录（bean/member/expression/keys）
-│       ├── event/ConfigRefreshEvent.java    # payload 事件（变更 key 集合）
+│       ├── event/ConfigRefreshEvent.java    # 无 payload 进程内信号事件
 │       └── bean/
-│           ├── constant/ConfigConstants.java # PropertySource 名/快照 SQL/数据源键/占位符正则
+│           ├── constant/ConfigConstants.java # PropertySource 名/快照 SQL/数据源键/占位符正则/轮询间隔配置键
 │           ├── enums/ConfigType.java         # 类型枚举（client/manager 共用）
 │           └── dto/ConfigSnapshot.java       # 快照条目（key/value/type）
 └── micro-config-manager/
@@ -81,7 +89,7 @@ micro-config/
         │   ├── req/                         # ItemPage/ItemCreate/ItemUpdate/ItemRemove/HistoryPage Req
         │   └── resp/                        # ItemPage/ItemCreate/HistoryPage Resp
         ├── mapper/                          # ConfigItemMapper / ConfigHistoryMapper
-        ├── service/                         # ConfigItemService（维护+通知）/ ConfigHistoryService（历史分页）
+        ├── service/                         # ConfigItemService（维护 + afterCommit 发信号）/ ConfigHistoryService（历史分页）
         ├── helper/ConfigVerifyHelper.java   # 校验链（非空 → 正则 → SpEL）
         └── rest/                            # Route + ConfigItemRest / ConfigHistoryRest（6 端点）
 ```
@@ -103,15 +111,16 @@ resources：client 含 `META-INF/spring.factories`（EnvironmentPostProcessor �
 
 响应字段：`ConfigItemPageResp` = id/configKey/configValue/configType/description/nullable/verifyRegex/verifyFun/sort/remark/version/updateTime；`ConfigHistoryPageResp` = id/configKey/oldValue/newValue/action/createBy/createTime。
 
-变更成功后（新增/修改/删除）统一执行：`config_history` 同事务写入 → 事务提交后（`TransactionSynchronization.afterCommit`）同步快照容器 → 进程内发布 `ConfigRefreshEvent`。
+变更成功后（新增/修改/删除）统一执行：`config_history` 同事务写入 → 事务提交后（`TransactionSynchronization.afterCommit`）仅发布进程内信号事件 `ConfigRefreshEvent`（无 payload）；client 收到信号自行查库全量重拉，diff 出变更 keys 后刷新快照与 `@Value`。
 
 ## @Value 动态刷新机制
 
 1. **记录**：`ConfigValueProcessor`（BeanPostProcessor）在 Bean 初始化后扫描目标类（`AopUtils.getTargetClass` 取代理目标类）的字段与单参方法上的 `@Value`，正则 `\$\{([^}]+)}` 提取全部占位符 key（首个冒号前为 key、其后为默认值）；无占位符的表达式（纯常量/SpEL）不记录；记录为 `SpringValue{bean, member, expression, keys}`
-2. **触发**：manager 变更落库 → afterCommit 更新快照容器（PropertySource 内容原地生效）→ 发布 `ConfigRefreshEvent(keys)`
-3. **刷新**：`ConfigRefreshListener` 遍历已记录注入点，keys 与事件 keys 有交集才处理；`beanFactory.resolveEmbeddedValue(expression)` 重解析原始表达式 → `ConversionService` 类型转换 → 反射赋值（AOP 代理经 `AopProxyUtils.getSingletonTarget` 对单例 target 赋值）
-4. **默认值回退**：配置项删除后快照与 PropertySource 同步移除，`${key:default}` 解析不到时自动回退 default
-5. **容错**：单条刷新失败 `log.error` 不中断其余条目；未被任何 `@Value` 引用的 key 变更仅更新快照（`ConfigApi` 可读到新值），无注入点可刷新、不报错
+2. **触发**：两条路径汇入 `ConfigSnapshotReloader.reload()`——① manager 变更落库 → afterCommit 仅发布无 payload 信号事件 `ConfigRefreshEvent`，`ConfigRefreshListener` 收到信号触发；② `ConfigPollingRefresher` 按 `micro-config.refresh-interval`（默认 30 秒，`<=0` 关闭）轮询兜底，事件丢失可追平
+3. **重拉与 diff**：reloader 经共用加载器 `ConfigSnapshotLoader` 查库全量重拉 → 与内存快照 diff 出变更 keys（含删除 key）→ 有变更才 `holder.loadAll`（PropertySource 内容原地生效）；`ReentrantLock` 串行化事件与轮询的并发重拉，查库失败 `log.error` 保留旧快照，holder 未 adopt 时 `log.warn` 跳过
+4. **刷新**：`ConfigRefreshListener.refresh(keys)`（公开方法，轮询复用）遍历已记录注入点，keys 与变更 keys 有交集才处理；`beanFactory.resolveEmbeddedValue(expression)` 重解析原始表达式 → `ConversionService` 类型转换 → 反射赋值（AOP 代理经 `AopProxyUtils.getSingletonTarget` 对单例 target 赋值）
+5. **默认值回退**：配置项删除经 diff 计入变更 keys，`holder.loadAll` 移除后 `${key:default}` 解析不到时自动回退 default
+6. **容错**：单条刷新失败 `log.error` 不中断其余条目；未被任何 `@Value` 引用的 key 变更仅更新快照（`ConfigApi` 可读到新值），无注入点可刷新、不报错
 
 ## 值校验链
 
@@ -168,7 +177,7 @@ private String flag;
 ```
 
 1. manager 自动传递依赖 client，无需重复引入
-2. 权限系统配置菜单，sh-mdm-ui 进入"配置中心"（`src/views/micro/config/configcenter/`）维护配置项；保存后 client 自动同步快照并刷新本实例的 `@Value` 注入点
+2. 权限系统配置菜单，sh-mdm-ui 进入"配置中心"（`src/views/micro/config/configcenter/`）维护配置项；保存后 client 收到信号事件自行查库重拉快照，并刷新本实例的 `@Value` 注入点
 
 ## 数据库表
 
@@ -198,24 +207,28 @@ private String flag;
 
 ## 配置项
 
-client 与 manager 均无新增配置项：client 启动期直接读取宿主 `spring.datasource.url/username/password/driver-class-name` 复用主库连接加载快照，无需任何额外配置。
+| 配置键 | 说明 |
+|--------|------|
+| `micro-config.refresh-interval` | client 轮询兜底间隔（double，单位秒），默认 30；`<=0` 关闭轮询，不配置取默认 |
+
+除轮询间隔外无其他新增配置项：client 启动期与运行时刷新均直接读取宿主 `spring.datasource.url/username/password/driver-class-name` 复用主库连接加载快照。
 
 ## 测试与覆盖率
 
-- `micro-config-client` 33 个测试（8 个测试类）：`ConfigClientStartupTest`（端到端装配：EPP 快照加载 → `@Value` 直读 DB → holder 更新 + 事件 → 动态刷新）、`ConfigApiTest`(10)、`ConfigRefreshTest`(8)、`ConfigEnvironmentPostProcessorTest`(5)、`ConfigSnapshotHolderTest`(4)、`ConfigTypeTest`(3)、`ConfigPropertySourceTest`(1)、`ConfigRefreshEventTest`(1)；testsupport 提供 `ConfigClientTestApplication`/`ConfigTestDb`（H2 内存库）/`ValueHolderBean`
+- `micro-config-client` 50 个测试（11 个测试类）：`ConfigClientStartupTest`（端到端装配：EPP 快照加载 → `@Value` 直读 DB → 信号事件 → reloader 重拉 → 动态刷新）、`ConfigApiTest`(10)、`ConfigRefreshTest`(9)、`ConfigEnvironmentPostProcessorTest`(5)、`ConfigSnapshotHolderTest`(4)、`ConfigTypeTest`(3)、`ConfigPropertySourceTest`(1)、`ConfigRefreshEventTest`(1)、`ConfigSnapshotLoaderTest`(4)、`ConfigSnapshotReloaderTest`(4)、`ConfigPollingRefresherTest`(8)（后三个为本次新增）；testsupport 提供 `ConfigClientTestApplication`/`ConfigTestDb`（H2 内存库）/`ValueHolderBean`
 - `micro-config-manager` 48 个测试（6 个测试类）：`ConfigItemServiceTest`(22)、`ConfigVerifyHelperTest`(11)、`ConfigItemRestTest`(9)、`BeanCopyCoverageTest`(4)、`ConfigHistoryRestTest`(1)、`ConfigHistoryServiceTest`(1)；纯 Mockito / standalone MockMvc 单测，不依赖 Spring 上下文
 - **不能使用 `@SpringBootTest`**：sh-spring 的 `EncryptablePropertySource` 不是 `MapPropertySource`，Boot 4.2 的 `SpringBootTestRandomPortContextCustomizer` 对 Inlined Test Properties 强转会失败；client 端到端以 `SpringApplicationBuilder` 手动启动（同 micro-ds 约束）
 - 质量门禁 `mvn verify`：checkstyle 0 违规 + 两模块 LINE 覆盖率 100%（`*AutoConfig`/`Route` 排除）
 
 ## 注意事项
 
-1. **holder adopt 机制**：sh-spring 的 `SensitiveConfigEnvironmentPostProcessor` 会包装 PropertySource，故 client 不经 environment 反查属性源，而由 EPP 启动期静态暂存 + holder 装配时 adopt 活跃值视图，保证快照与 Environment 解析同源；manager 落库后直接调 `update/remove`，PropertySource 实例不变、内容原地生效
-2. **事件提交后才刷新**：历史与配置同事务写入，快照同步与 `ConfigRefreshEvent` 发布经 `TransactionSynchronization.afterCommit` 延迟到事务提交后执行，保证 client 读到已提交状态；事务回滚不通知
+1. **holder adopt 机制**：sh-spring 的 `SensitiveConfigEnvironmentPostProcessor` 会包装 PropertySource，故 client 不经 environment 反查属性源，而由 EPP 启动期静态暂存 + holder 装配时 adopt 活跃值视图，保证快照与 Environment 解析同源；运行时刷新（reloader `loadAll`）要求 holder 已 adopt，未 adopt（启动期加载失败）时 `log.warn` 跳过刷新，PropertySource 实例不变、内容原地生效
+2. **信号事件仅作触发**：历史与配置同事务写入，`ConfigRefreshEvent` 发布经 `TransactionSynchronization.afterCommit` 延迟到事务提交后执行，client 收到信号自行查库重拉，拉取的必然是已提交数据；事务回滚不通知
 3. **key 格式与唯一性**：`^[A-Za-z][A-Za-z0-9._-]{1,127}$`；唯一性含已逻辑删除记录（已删 key 不可复用），并发落库 `DuplicateKeyException` 转友好提示"配置项已存在"
 4. **update 合并语义**：configValue/description/verifyRegex/verifyFun/remark 整表覆盖（传 null 表示清空），configType/nullable/sort 留空保持原值，configKey 忽略（以库中原值为准，key 创建后不可修改）；id+version 乐观锁，失败提示"配置已被修改，请刷新后重试"
-5. **单实例部署语义**：进程内事件仅通知本实例；多实例部署时其他实例的 `@Value` 不刷新（重启生效），Redis Pub/Sub 广播为未来扩展点
+5. **部署语义与多实例**：信号事件仍为进程内，仅通知本实例（事件触发的实时刷新限同进程实例）；但轮询兜底按 `micro-config.refresh-interval` 间隔查库，多实例部署时各实例均可经轮询自行追平，Redis Pub/Sub 广播为未来扩展点
 6. **前端页面**：sh-mdm-ui `src/views/micro/config/configcenter/`（配置项管理 + 变更历史查看），菜单需在权限系统配置
 7. **client/manager 共用类型**：`ConfigType`/`ConfigSnapshot`/`ConfigRefreshEvent`/`ConfigSnapshotHolder` 位于 client 包，manager 经依赖 client 直接复用；快照与 PropertySource 中的值均为 String，`ConfigApi` 类型解析失败抛 `ValidationException`
 8. **启动容错**：`spring.datasource.url` 缺失或 JDBC 异常均 `log.warn` 跳过注册，配置中心缺失不阻断宿主启动（此时 `@Value` 回退 application.yml 原有解析）
 
-**最后更新时间**: 2026-12-20
+**最后更新时间**: 2026-12-21

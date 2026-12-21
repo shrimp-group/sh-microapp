@@ -3,9 +3,7 @@ package com.wkclz.micro.config.manager.service;
 import com.github.pagehelper.Page;
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.exception.ValidationException;
-import com.wkclz.micro.config.client.bean.enums.ConfigType;
 import com.wkclz.micro.config.client.event.ConfigRefreshEvent;
-import com.wkclz.micro.config.client.service.ConfigSnapshotHolder;
 import com.wkclz.micro.config.manager.bean.entity.ConfigHistory;
 import com.wkclz.micro.config.manager.bean.entity.ConfigItem;
 import com.wkclz.micro.config.manager.bean.req.ConfigItemCreateReq;
@@ -30,9 +28,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.util.Set;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -46,7 +43,7 @@ import static org.mockito.Mockito.when;
 /**
  * 配置项维护服务单元测试（纯 Mockito，不依赖 Spring 上下文）
  * BaseService 泛型 mapper 字段无法由 @InjectMocks 注入，通过 ReflectionTestUtils 手动注入；
- * 事务同步在测试中手动 init/触发 afterCommit，验证快照同步与事件发布的提交后时序
+ * 事务同步在测试中手动 init/触发 afterCommit，验证刷新信号事件发布的提交后时序
  */
 @ExtendWith(MockitoExtension.class)
 class ConfigItemServiceTest {
@@ -55,8 +52,6 @@ class ConfigItemServiceTest {
     private ConfigItemMapper mapper;
     @Mock
     private ConfigHistoryMapper historyMapper;
-    @Mock
-    private ConfigSnapshotHolder snapshotHolder;
     @Mock
     private ApplicationEventPublisher publisher;
 
@@ -67,7 +62,6 @@ class ConfigItemServiceTest {
         service = new ConfigItemService();
         ReflectionTestUtils.setField(service, "mapper", mapper);
         ReflectionTestUtils.setField(service, "historyMapper", historyMapper);
-        ReflectionTestUtils.setField(service, "configSnapshotHolder", snapshotHolder);
         ReflectionTestUtils.setField(service, "publisher", publisher);
         ReflectionTestUtils.setField(service, "verifyHelper", new ConfigVerifyHelper());
         TransactionSynchronizationManager.initSynchronization();
@@ -146,14 +140,12 @@ class ConfigItemServiceTest {
         assertEquals("hello", historyCaptor.getValue().getNewValue());
         assertEquals("CREATE", historyCaptor.getValue().getAction());
 
-        // 提交前不同步快照、不发事件
-        verify(snapshotHolder, never()).update(anyString(), any(), any());
+        // 提交前不发信号事件
         verify(publisher, never()).publishEvent(any(ConfigRefreshEvent.class));
         triggerAfterCommit();
-        verify(snapshotHolder).update("greeting.name", "hello", ConfigType.STRING);
         ArgumentCaptor<ConfigRefreshEvent> eventCaptor = ArgumentCaptor.forClass(ConfigRefreshEvent.class);
         verify(publisher).publishEvent(eventCaptor.capture());
-        assertEquals(Set.of("greeting.name"), eventCaptor.getValue().getKeys());
+        assertNotNull(eventCaptor.getValue(), "提交后发布无参信号事件");
     }
 
     @Test
@@ -264,7 +256,6 @@ class ConfigItemServiceTest {
         assertTrue(ex.getMessage().contains("已存在"));
         verify(historyMapper, never()).insert(any(ConfigHistory.class));
         triggerAfterCommit();
-        verify(snapshotHolder, never()).update(anyString(), any(), any());
         verify(publisher, never()).publishEvent(any(ConfigRefreshEvent.class));
     }
 
@@ -295,9 +286,8 @@ class ConfigItemServiceTest {
         assertEquals("old", historyCaptor.getValue().getOldValue());
         assertEquals("new", historyCaptor.getValue().getNewValue());
 
-        verify(snapshotHolder, never()).update(anyString(), any(), any());
+        verify(publisher, never()).publishEvent(any(ConfigRefreshEvent.class));
         triggerAfterCommit();
-        verify(snapshotHolder).update("greeting.name", "new", ConfigType.STRING);
         verify(publisher).publishEvent(any(ConfigRefreshEvent.class));
     }
 
@@ -358,7 +348,7 @@ class ConfigItemServiceTest {
         assertEquals("old", captor.getValue().getOldValue());
         assertNull(captor.getValue().getNewValue());
         triggerAfterCommit();
-        verify(snapshotHolder).update("greeting.name", null, ConfigType.STRING);
+        verify(publisher).publishEvent(any(ConfigRefreshEvent.class));
     }
 
     @Test
@@ -381,7 +371,6 @@ class ConfigItemServiceTest {
         assertEquals("配置已被修改，请刷新后重试", ex.getMessage());
         verify(historyMapper, never()).insert(any(ConfigHistory.class));
         triggerAfterCommit();
-        verify(snapshotHolder, never()).update(anyString(), any(), any());
         verify(publisher, never()).publishEvent(any(ConfigRefreshEvent.class));
     }
 
@@ -400,7 +389,6 @@ class ConfigItemServiceTest {
         assertEquals("DELETE", captor.getValue().getAction());
 
         triggerAfterCommit();
-        verify(snapshotHolder).remove("greeting.name");
         verify(publisher).publishEvent(any(ConfigRefreshEvent.class));
     }
 
@@ -424,7 +412,7 @@ class ConfigItemServiceTest {
         assertEquals("配置项不存在", assertThrows(ValidationException.class, () -> service.remove(removeReq())).getMessage());
         verify(historyMapper, never()).insert(any(ConfigHistory.class));
         triggerAfterCommit();
-        verify(snapshotHolder, never()).remove(anyString());
+        verify(publisher, never()).publishEvent(any(ConfigRefreshEvent.class));
     }
 
     @Test

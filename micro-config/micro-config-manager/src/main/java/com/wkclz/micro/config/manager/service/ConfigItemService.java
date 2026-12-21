@@ -4,7 +4,6 @@ import com.wkclz.core.base.PageData;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.config.client.bean.enums.ConfigType;
 import com.wkclz.micro.config.client.event.ConfigRefreshEvent;
-import com.wkclz.micro.config.client.service.ConfigSnapshotHolder;
 import com.wkclz.micro.config.manager.bean.entity.ConfigHistory;
 import com.wkclz.micro.config.manager.bean.entity.ConfigItem;
 import com.wkclz.micro.config.manager.bean.enums.ConfigAction;
@@ -29,12 +28,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
  * Description: 配置项维护服务（分页/详情/新增/修改/删除 + 校验链 + 变更历史 + 变更通知）。
- * 变更落库后：历史同事务写入；快照同步与 ConfigRefreshEvent 发布经 afterCommit 执行（保证提交后 client 生效）
+ * 变更落库后：历史同事务写入；ConfigRefreshEvent 信号发布经 afterCommit 执行（保证提交后 client 自拉生效）
  * @author wangkaicun
  */
 @Slf4j
@@ -54,8 +52,6 @@ public class ConfigItemService extends BaseService<ConfigItem, ConfigItemMapper>
     private ConfigVerifyHelper verifyHelper;
     @Resource
     private ConfigHistoryMapper historyMapper;
-    @Resource
-    private ConfigSnapshotHolder configSnapshotHolder;
 
     /**
      * 分页查询，configKey 模糊匹配，按 sort,id 排序
@@ -100,10 +96,7 @@ public class ConfigItemService extends BaseService<ConfigItem, ConfigItemMapper>
             throw ValidationException.of("配置项已存在: {}", key);
         }
         saveHistory(key, null, item.getConfigValue(), ConfigAction.CREATE);
-        registerAfterCommit(() -> {
-            configSnapshotHolder.update(key, item.getConfigValue(), ConfigType.of(item.getConfigType()));
-            publisher.publishEvent(new ConfigRefreshEvent(Set.of(key)));
-        });
+        registerAfterCommit(() -> publisher.publishEvent(new ConfigRefreshEvent()));
         log.info("配置项新增完成, configKey={}, action=CREATE", key);
         return ConfigItemCreateResp.copy(item);
     }
@@ -138,10 +131,7 @@ public class ConfigItemService extends BaseService<ConfigItem, ConfigItemMapper>
         }
         saveHistory(item.getConfigKey(), oldValue, item.getConfigValue(), ConfigAction.UPDATE);
         String key = item.getConfigKey();
-        registerAfterCommit(() -> {
-            configSnapshotHolder.update(key, item.getConfigValue(), ConfigType.of(item.getConfigType()));
-            publisher.publishEvent(new ConfigRefreshEvent(Set.of(key)));
-        });
+        registerAfterCommit(() -> publisher.publishEvent(new ConfigRefreshEvent()));
         log.info("配置项修改完成, configKey={}, action=UPDATE", key);
     }
 
@@ -162,10 +152,7 @@ public class ConfigItemService extends BaseService<ConfigItem, ConfigItemMapper>
         }
         saveHistory(item.getConfigKey(), item.getConfigValue(), null, ConfigAction.DELETE);
         String key = item.getConfigKey();
-        registerAfterCommit(() -> {
-            configSnapshotHolder.remove(key);
-            publisher.publishEvent(new ConfigRefreshEvent(Set.of(key)));
-        });
+        registerAfterCommit(() -> publisher.publishEvent(new ConfigRefreshEvent()));
         log.info("配置项删除完成, configKey={}, action=DELETE", key);
     }
 
@@ -218,7 +205,7 @@ public class ConfigItemService extends BaseService<ConfigItem, ConfigItemMapper>
     }
 
     /**
-     * 注册事务提交后回调：快照同步与事件发布延迟到提交后执行，保证 client 读到已提交状态
+     * 注册事务提交后回调：刷新信号事件发布延迟到提交后执行，保证 client 自拉读到已提交状态
      */
     private void registerAfterCommit(Runnable action) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

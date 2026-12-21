@@ -34,4 +34,19 @@ public interface ConfigConstants {
      */
     String PLACEHOLDER_REGEX = "\\$\\{([^}]+)}";
 
+    /**
+     * 轮询刷新间隔配置键（秒，支持小数，<=0 关闭轮询）
+     */
+    String REFRESH_INTERVAL_KEY = "micro-config.refresh-interval";
+
+    /**
+     * 轮询刷新间隔默认值（秒）
+     */
+    double REFRESH_INTERVAL_DEFAULT = 30;
+
+    /**
+     * 轮询线程名
+     */
+    String POLLING_THREAD_NAME = "micro-config-polling";
+
 }

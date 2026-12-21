@@ -1,6 +1,7 @@
 package com.wkclz.micro.config.client.refresh;
 
 import com.wkclz.micro.config.client.event.ConfigRefreshEvent;
+import com.wkclz.micro.config.client.service.ConfigSnapshotReloader;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.aop.framework.AopProxyUtils;
@@ -21,15 +22,18 @@ import java.util.Collections;
 import java.util.Set;
 
 /**
- * Description: 配置刷新监听器。快照与 Environment 已由 manager 在发布事件前经快照容器 update/remove 更新，
- * 监听器仅负责 @Value 反射刷新：命中的 SpringValue 经 resolveEmbeddedValue 重新解析并类型转换后赋值；
- * 已删除 key 的默认值占位符解析时自动回退 default；单条失败 log.error 不中断其余条目
+ * Description: 配置刷新监听器：收到"配置已变更"信号后经重拉器查库 diff 出变更 keys，
+ * 再按 keys 交集刷新 @Value 注入点（轮询兜底共用 refresh）；
+ * 快照与 Environment 已由重拉器 loadAll 更新，命中的 SpringValue 经 resolveEmbeddedValue 重新解析
+ * 并类型转换后赋值；已删除 key 的默认值占位符解析时自动回退 default；单条失败 log.error 不中断其余条目
  * @author wangkaicun
  */
 @Slf4j
 @Component
 public class ConfigRefreshListener implements ApplicationContextAware {
 
+    @Resource
+    private ConfigSnapshotReloader reloader;
     @Resource
     private ConfigValueProcessor processor;
 
@@ -42,8 +46,17 @@ public class ConfigRefreshListener implements ApplicationContextAware {
 
     @EventListener
     public void onRefresh(ConfigRefreshEvent event) {
-        Set<String> keys = event.getKeys();
-        log.info("配置刷新触发: keys={}", keys);
+        log.info("收到配置刷新信号");
+        refresh(reloader.reload());
+    }
+
+    /**
+     * 按变更 keys 交集刷新命中的 @Value 注入点（事件触发与轮询兜底共用）；keys 为空直接返回
+     */
+    public void refresh(Set<String> keys) {
+        if (keys.isEmpty()) {
+            return;
+        }
         for (SpringValue springValue : processor.springValues()) {
             if (Collections.disjoint(springValue.getKeys(), keys)) {
                 continue;

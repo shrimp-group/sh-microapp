@@ -1,9 +1,11 @@
 package com.wkclz.micro.config.client.refresh;
 
+import com.wkclz.micro.config.client.bean.dto.ConfigSnapshot;
 import com.wkclz.micro.config.client.bean.enums.ConfigType;
 import com.wkclz.micro.config.client.config.ConfigPropertySource;
-import com.wkclz.micro.config.client.event.ConfigRefreshEvent;
+import com.wkclz.micro.config.client.config.ConfigSnapshotLoader;
 import com.wkclz.micro.config.client.service.ConfigSnapshotHolder;
+import com.wkclz.micro.config.client.service.ConfigSnapshotReloader;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,7 @@ import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,7 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * @Value 动态刷新链路：注入点扫描记录（字段/单参 setter/多占位符、自身与无占位符跳过、代理目标类）、
- * 事件刷新命中赋值、删除 key 回退默认值、单条失败不中断、无命中不动
+ * 按变更 keys 刷新命中赋值、删除 key 回退默认值、单条失败不中断、无命中不动；
+ * 事件信号 → 重拉 diff → 刷新 的完整链路由 ConfigClientStartupTest 覆盖
  */
 class ConfigRefreshTest {
 
@@ -99,7 +103,8 @@ class ConfigRefreshTest {
             new com.wkclz.micro.config.client.bean.dto.ConfigSnapshot("cfg.multi2", "multi-b", ConfigType.STRING),
             new com.wkclz.micro.config.client.bean.dto.ConfigSnapshot("cfg.bad", "1", ConfigType.INT),
             new com.wkclz.micro.config.client.bean.dto.ConfigSnapshot("cfg.num", "42", ConfigType.INT)), propertySource);
-        context.register(ConfigSnapshotHolder.class, ConfigValueProcessor.class, ConfigRefreshListener.class,
+        context.register(ConfigSnapshotHolder.class, ConfigSnapshotLoader.class, ConfigSnapshotReloader.class,
+            ConfigValueProcessor.class, ConfigRefreshListener.class,
             TargetBean.class, PlainBean.class);
         context.refresh();
         processor = context.getBean(ConfigValueProcessor.class);
@@ -127,13 +132,13 @@ class ConfigRefreshTest {
 
     @Test
     void refreshShouldUpdateHitEntries() {
-        holder.update("cfg.refresh", "new-value", ConfigType.STRING);
-        holder.update("cfg.tag", "tag-new", ConfigType.STRING);
-        holder.update("cfg.num", "43", ConfigType.INT);
-        holder.update("cfg.multi", "multi-c", ConfigType.STRING);
-        holder.update("cfg.multi2", "multi-d", ConfigType.STRING);
-        context.publishEvent(new ConfigRefreshEvent(
-            Set.of("cfg.refresh", "cfg.tag", "cfg.num", "cfg.multi", "cfg.multi2")));
+        holder.loadAll(List.of(
+            new ConfigSnapshot("cfg.refresh", "new-value", ConfigType.STRING),
+            new ConfigSnapshot("cfg.tag", "tag-new", ConfigType.STRING),
+            new ConfigSnapshot("cfg.num", "43", ConfigType.INT),
+            new ConfigSnapshot("cfg.multi", "multi-c", ConfigType.STRING),
+            new ConfigSnapshot("cfg.multi2", "multi-d", ConfigType.STRING)));
+        listener.refresh(Set.of("cfg.refresh", "cfg.tag", "cfg.num", "cfg.multi", "cfg.multi2"));
         assertEquals("new-value", target.getField());
         assertEquals("tag-new", target.getTag());
         assertEquals(43, target.getNum());
@@ -142,27 +147,33 @@ class ConfigRefreshTest {
 
     @Test
     void removedKeyShouldFallbackToDefault() {
-        holder.update("cfg.refresh", "v", ConfigType.STRING);
-        holder.remove("cfg.tag");
-        context.publishEvent(new ConfigRefreshEvent(Set.of("cfg.refresh", "cfg.tag")));
+        holder.loadAll(List.of(new ConfigSnapshot("cfg.refresh", "v", ConfigType.STRING)));
+        listener.refresh(Set.of("cfg.refresh", "cfg.tag"));
         assertEquals("v", target.getField());
         assertEquals("fallback", target.getTag(), "已删除 key 回退默认值");
     }
 
     @Test
     void refreshFailureShouldNotBreakOthers() {
-        holder.update("cfg.bad", "not-a-number", ConfigType.INT);
-        holder.update("cfg.refresh", "still-updated", ConfigType.STRING);
-        context.publishEvent(new ConfigRefreshEvent(Set.of("cfg.bad", "cfg.refresh")));
+        holder.loadAll(List.of(
+            new ConfigSnapshot("cfg.bad", "not-a-number", ConfigType.INT),
+            new ConfigSnapshot("cfg.refresh", "still-updated", ConfigType.STRING)));
+        listener.refresh(Set.of("cfg.bad", "cfg.refresh"));
         assertEquals(1, target.getBad(), "转换失败保持旧值");
         assertEquals("still-updated", target.getField(), "失败不中断其他条目");
     }
 
     @Test
     void noHitKeysShouldDoNothing() {
-        context.publishEvent(new ConfigRefreshEvent(Set.of("other.key")));
+        listener.refresh(Set.of("other.key"));
         assertEquals("old-value", target.getField());
         assertEquals("tag-old", target.getTag());
+    }
+
+    @Test
+    void emptyKeysShouldDoNothing() {
+        listener.refresh(Set.of());
+        assertEquals("old-value", target.getField(), "空变更集合直接返回，不处理注入点");
     }
 
     @Test
@@ -187,8 +198,8 @@ class ConfigRefreshTest {
         factory.setProxyTargetClass(true);
         Object proxy = factory.getProxy();
         processor.postProcessAfterInitialization(proxy, "targetProxy");
-        holder.update("cfg.refresh", "proxy-value", ConfigType.STRING);
-        listener.onRefresh(new ConfigRefreshEvent(Set.of("cfg.refresh")));
+        holder.loadAll(List.of(new ConfigSnapshot("cfg.refresh", "proxy-value", ConfigType.STRING)));
+        listener.refresh(Set.of("cfg.refresh"));
         assertEquals("proxy-value", target.getField(), "代理注入点刷新赋值到单例 target");
     }
 

@@ -7,7 +7,7 @@ description: 配置中心模块（两级：client 运行时 + manager 维护）�
 
 ## 模块定位
 
-两级模块（父 `micro-config` 聚合）：`micro-config-client`（运行时，使用方唯一依赖：配置快照/`ConfigApi`/`@Value` 动态刷新）+ `micro-config-manager`（维护端，依赖 client，API 前缀 `/micro-config`）。单实例部署语义（进程内事件通知）。详细知识见 [micro-config/AGENTS.md](../../../../micro-config/AGENTS.md) 与 [.trae/specs/add-config-center/spec.md](../../../specs/add-config-center/spec.md)。
+两级模块（父 `micro-config` 聚合）：`micro-config-client`（运行时，使用方唯一依赖：配置快照/`ConfigApi`/`@Value` 动态刷新）+ `micro-config-manager`（维护端，依赖 client，API 前缀 `/micro-config`）。刷新机制：manager 变更落库后仅发进程内信号事件，client 自查 DB 全量重拉快照，另有低频轮询兜底。详细知识见 [micro-config/AGENTS.md](../../../../micro-config/AGENTS.md) 与 [.trae/specs/add-config-center/spec.md](../../../specs/add-config-center/spec.md)。
 
 ## client 公共 API（`com.wkclz.micro.config.client.api.ConfigApi`）
 
@@ -35,8 +35,8 @@ List<String> getList(String key)              // JSON 类型解析数组，其�
 
 ## 核心机制要点
 
-1. **启动链路**：`spring.factories` 注册 `ConfigEnvironmentPostProcessor` → 原生 JDBC 读 `spring.datasource.*` 全量拉取 `config_item` 快照 → `ConfigPropertySource`（`microConfigPropertySource`）addFirst → holder 装配时 adopt 活跃值视图 → `@Value` 启动即读 DB（优先级高于 application.yml）
-2. **动态刷新**：manager 变更 → afterCommit 同步快照 + 进程内 `ConfigRefreshEvent` → `ConfigRefreshListener` 对命中的已记录注入点（`SpringValue`）`resolveEmbeddedValue` 重解析并反射赋值；删除配置后默认值占位符回退 default；单条失败 log.error 不中断
+1. **启动链路**：`spring.factories` 注册 `ConfigEnvironmentPostProcessor` → 经共用加载器 `ConfigSnapshotLoader` 原生 JDBC 读 `spring.datasource.*` 全量拉取 `config_item` 快照 → `ConfigPropertySource`（`microConfigPropertySource`）addFirst → holder 装配时 adopt 活跃值视图 → `@Value` 启动即读 DB（优先级高于 application.yml）
+2. **动态刷新**：manager 变更 → afterCommit 仅发布无 payload 信号 `ConfigRefreshEvent`（`ConfigPollingRefresher` 按 `micro-config.refresh-interval` 轮询兜底）→ client `ConfigSnapshotReloader` 查库全量重拉并 diff 变更 keys → `holder.loadAll` → `ConfigRefreshListener` 按 keys 交集对命中注入点（`SpringValue`）`resolveEmbeddedValue` 重解析并反射赋值；删除配置后默认值占位符回退 default；单条失败 log.error 不中断
 3. **校验链**（create/update）：非空（nullable=0）→ 正则（verify_regex）→ SpEL 函数（verify_fun，`#value` 引用原值，须返回 `Boolean.TRUE`；StandardEvaluationContext 仅注 `#value`，无 root/bean 解析器）
 4. **key 格式** `^[A-Za-z][A-Za-z0-9._-]{1,127}$`；唯一性含已逻辑删除记录；update 合并语义（value 等整表覆盖、type/nullable/sort 留空保持、configKey 忽略）
 5. **容错**：`spring.datasource.url` 缺失或 JDBC 异常 log.warn 跳过，不阻断宿主启动；高频取值直读内存快照，无 DB 查询

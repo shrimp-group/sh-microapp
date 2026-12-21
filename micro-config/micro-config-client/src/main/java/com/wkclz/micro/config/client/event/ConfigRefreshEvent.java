@@ -1,21 +1,10 @@
 package com.wkclz.micro.config.client.event;
 
-import lombok.Getter;
-
-import java.util.Set;
-
 /**
- * Description: 配置刷新事件（普通 POJO，Spring 4.2+ payload 事件），携带本次变更的 key 集合；
- * manager 落库并更新快照容器后发布，client 监听刷新 @Value 注入点
+ * Description: 配置刷新信号事件（普通 POJO，进程内广播），仅表示"配置已变更"，不携带变更 keys；
+ * 变更 key 由 client 监听后自行查库全量重拉快照并 diff 新旧快照得出
  * @author wangkaicun
  */
-@Getter
 public class ConfigRefreshEvent {
-
-    private final Set<String> keys;
-
-    public ConfigRefreshEvent(Set<String> keys) {
-        this.keys = keys;
-    }
 
 }
