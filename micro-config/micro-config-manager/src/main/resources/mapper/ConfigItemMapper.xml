@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wkclz.micro.config.manager.mapper.ConfigItemMapper">
+
+    <!-- 宿主全局开启驼峰转换（map-underscore-to-camel-case），满足转换的字段无需 AS 别名 -->
+    <select id="selectPageList" resultType="com.wkclz.micro.config.manager.bean.entity.ConfigItem">
+        SELECT
+            id,
+            sort,
+            config_key,
+            config_value,
+            config_type,
+            description,
+            nullable,
+            verify_regex,
+            verify_fun,
+            create_time,
+            create_by,
+            update_time,
+            update_by,
+            remark,
+            version
+        FROM
+            config_item
+        WHERE
+            deleted = 0
+            <if test="configKey != null">AND config_key LIKE CONCAT('%', #{configKey}, '%')</if>
+        ORDER BY
+            sort, id
+    </select>
+
+    <select id="selectCountByKey" resultType="long">
+        SELECT
+            COUNT(*)
+        FROM
+            config_item
+        WHERE
+            config_key = #{configKey}
+    </select>
+
+</mapper>

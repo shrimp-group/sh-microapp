@@ -77,6 +77,7 @@ description: 微应用模块知识总索引——涉及微应用编码、模块�
 | micro-dag | `micro-dag/SKILL.md` | 嵌入式轻量分布式 DAG 业务编排引擎。流程定义/发布、实例发起、分布式对等调度（CAS 领取+租约故障转移）、失败自动重试、人工干预治理（中断/跳过/重置/重跑）、系统节点 handler 化（开始/结束/分支/定时器）、开始节点 cron 时间驱动、NodeHandler SPI 接入、过程日志 NODE_LOG |
 | micro-shorturl | `micro-shorturl/SKILL.md` | 短网址模块。短链生成（同目标复用/自定义短码/冲突升位 6~8 位）、公开跳转 /d/*（正负缓存/惰性过期/404 单一文案防猜测）、PV/UV 访问统计（按短码/按业务分类）、管理端 |
 | micro-ds | `micro-ds/SKILL.md` | 动态数据源模块（两级：client 运行时 + manager 维护）。`DsApi.use` 按编码路由、懒建池/引用计数/空闲回收、只读强制、无效编码不回退主库；数据源维护 REST（分页/详情/选项/新增/修改/删除/测试连接） |
+| micro-config | `micro-config/SKILL.md` | 配置中心模块（两级：client 运行时 + manager 维护）。`ConfigApi` 编程式取值、启动期快照注册最高优先级 PropertySource（`@Value` 启动即读 DB）、`@Value` 动态刷新（模拟 Apollo，单实例进程内事件）、配置项校验链（非空/正则/SpEL）与变更历史维护 |
 
 ## 模块依赖关系
 
@@ -85,6 +86,7 @@ micro-dict      ← micro-form, micro-mask, micro-seq
 micro-fileos    ← micro-pdf, micro-wxapp
 micro-points    ← micro-pay
 micro-ds-client ← micro-ds-manager (维护端依赖运行时，变更后 refresh 活跃池)
+micro-config-client ← micro-config-manager (维护端依赖运行时，变更后 afterCommit 同步快照 + 进程内事件刷新 @Value)
 ```
 
 > micro-points/micro-pay 等存量模块不受影响，micro-dbview 完整迁移至 micro-ds 另行立项。

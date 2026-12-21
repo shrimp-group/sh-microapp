@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wkclz.micro.config.manager.mapper.ConfigHistoryMapper">
+
+    <!-- 宿主全局开启驼峰转换（map-underscore-to-camel-case），满足转换的字段无需 AS 别名 -->
+    <select id="selectPageList" resultType="com.wkclz.micro.config.manager.bean.entity.ConfigHistory">
+        SELECT
+            id,
+            sort,
+            config_key,
+            old_value,
+            new_value,
+            action,
+            create_time,
+            create_by,
+            update_time,
+            update_by,
+            remark,
+            version
+        FROM
+            config_history
+        WHERE
+            deleted = 0
+            <if test="configKey != null">AND config_key = #{configKey}</if>
+        ORDER BY
+            create_time DESC, id DESC
+    </select>
+
+</mapper>

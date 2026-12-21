@@ -61,6 +61,7 @@
         <module>micro-dag</module>
         <module>micro-shorturl</module>
         <module>micro-ds</module>
+        <module>micro-config</module>
     </modules>
 
     <dependencies>
@@ -200,6 +201,16 @@
             <dependency>
                 <groupId>com.wkclz.microapp</groupId>
                 <artifactId>micro-ds-manager</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.wkclz.microapp</groupId>
+                <artifactId>micro-config-client</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.wkclz.microapp</groupId>
+                <artifactId>micro-config-manager</artifactId>
                 <version>${revision}</version>
             </dependency>
             <!-- 三方依赖版本收口（对应各模块原硬编码版本） -->

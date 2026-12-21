@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.wkclz.microapp</groupId>
+        <artifactId>sh-microapp</artifactId>
+        <version>${revision}</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>micro-config</artifactId>
+    <packaging>pom</packaging>
+    <description>配置中心聚合模块：client（运行时取值 + @Value 动态刷新）+ manager（配置项维护）</description>
+
+    <modules>
+        <module>micro-config-client</module>
+        <module>micro-config-manager</module>
+    </modules>
+
+</project>
