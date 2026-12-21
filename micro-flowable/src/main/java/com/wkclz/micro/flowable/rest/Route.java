@@ -62,6 +62,8 @@ public interface Route {
     String TASK_REJECT = "/task/reject";
     String TASK_TRANSFER = "/task/transfer";
     String TASK_DELEGATE = "/task/delegate";
+    String TASK_ADD_SIGN = "/task/add-sign";
+    String TASK_REMOVE_SIGN = "/task/remove-sign";
 
     // 业务端 - 实例/历史
     String INSTANCE_PAGE = "/instance/page";

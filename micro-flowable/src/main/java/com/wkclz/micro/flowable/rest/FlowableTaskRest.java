@@ -198,6 +198,37 @@ public class FlowableTaskRest {
         return result;
     }
 
+    @Operation(summary = "11.任务审批-加签", description = "BEFORE=被加签人先审（处理完回到原审批人）/ AFTER=被加签人后审（原审批人视为已通过，队列耗尽任务自动完成）")
+    @PostMapping(Route.TASK_ADD_SIGN)
+    @Transactional(rollbackFor = Exception.class)
+    public R<Integer> addSign(@Valid @RequestBody com.wkclz.micro.flowable.bean.req.TaskAddSignReq req) {
+        log.info("任务加签: taskId={}, signType={}, userIds={}", req.getTaskId(), req.getSignType(), req.getUserIds());
+        com.wkclz.flowable.client.bean.req.TaskAddSignReq clientReq = new com.wkclz.flowable.client.bean.req.TaskAddSignReq();
+        clientReq.setTaskId(req.getTaskId());
+        clientReq.setSignType(req.getSignType());
+        clientReq.setUserIds(req.getUserIds());
+        clientReq.setComment(req.getComment());
+        TaskResp task = getTaskInfo(req.getTaskId());
+        R<Integer> result = flowableClient.getTask().addSign(clientReq);
+        recordApproval(req.getTaskId(), ApprovalAction.ADD_SIGN, req.getComment(), String.join(",", req.getUserIds()), task);
+        return result;
+    }
+
+    @Operation(summary = "12.任务审批-减签", description = "移除已加签且未审批的人，仅加签发起人可操作")
+    @PostMapping(Route.TASK_REMOVE_SIGN)
+    @Transactional(rollbackFor = Exception.class)
+    public R<Integer> removeSign(@Valid @RequestBody com.wkclz.micro.flowable.bean.req.TaskRemoveSignReq req) {
+        log.info("任务减签: taskId={}, userIds={}", req.getTaskId(), req.getUserIds());
+        com.wkclz.flowable.client.bean.req.TaskRemoveSignReq clientReq = new com.wkclz.flowable.client.bean.req.TaskRemoveSignReq();
+        clientReq.setTaskId(req.getTaskId());
+        clientReq.setUserIds(req.getUserIds());
+        clientReq.setComment(req.getComment());
+        TaskResp task = getTaskInfo(req.getTaskId());
+        R<Integer> result = flowableClient.getTask().removeSign(clientReq);
+        recordApproval(req.getTaskId(), ApprovalAction.REMOVE_SIGN, req.getComment(), String.join(",", req.getUserIds()), task);
+        return result;
+    }
+
     /**
      * 回填任务行业务信息：按流程实例 ID 批量反查申请单（JOIN 流程表），回填业务类型/摘要/流程名称，
      * 处理人展示文本按审批人类型计算（引擎受理人优先）

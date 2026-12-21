@@ -380,6 +380,48 @@ class FlowableTaskRestTest {
     }
 
     @Test
+    void addSignShouldRecordApprovalWithJoinedUsers() {
+        openIdentity();
+        stubTaskInfo(taskResp());
+        org.mockito.Mockito.doReturn(R.ok(1)).when(taskClient)
+                .addSign(any(com.wkclz.flowable.client.bean.req.TaskAddSignReq.class));
+        com.wkclz.micro.flowable.bean.req.TaskAddSignReq req = new com.wkclz.micro.flowable.bean.req.TaskAddSignReq();
+        req.setTaskId("T1");
+        req.setSignType("BEFORE");
+        req.setUserIds(List.of("U2", "U3"));
+        req.setComment("加签");
+
+        assertEquals(1, rest.addSign(req).getData());
+        // 透传 client 字段一一拷贝，审批意见 targetUserId 为逗号拼接值
+        verify(taskClient).addSign(org.mockito.ArgumentMatchers.argThat(clientReq ->
+                "T1".equals(clientReq.getTaskId()) && "BEFORE".equals(clientReq.getSignType())
+                        && List.of("U2", "U3").equals(clientReq.getUserIds()) && "加签".equals(clientReq.getComment())));
+        verify(approvalService).insert(org.mockito.ArgumentMatchers.argThat(approval ->
+                ApprovalAction.ADD_SIGN.name().equals(approval.getAction())
+                        && "U2,U3".equals(approval.getTargetUserId())));
+    }
+
+    @Test
+    void removeSignShouldRecordApprovalWithJoinedUsers() {
+        openIdentity();
+        stubTaskInfo(taskResp());
+        org.mockito.Mockito.doReturn(R.ok(1)).when(taskClient)
+                .removeSign(any(com.wkclz.flowable.client.bean.req.TaskRemoveSignReq.class));
+        com.wkclz.micro.flowable.bean.req.TaskRemoveSignReq req = new com.wkclz.micro.flowable.bean.req.TaskRemoveSignReq();
+        req.setTaskId("T1");
+        req.setUserIds(List.of("U2", "U3"));
+        req.setComment("减签");
+
+        assertEquals(1, rest.removeSign(req).getData());
+        verify(taskClient).removeSign(org.mockito.ArgumentMatchers.argThat(clientReq ->
+                "T1".equals(clientReq.getTaskId())
+                        && List.of("U2", "U3").equals(clientReq.getUserIds()) && "减签".equals(clientReq.getComment())));
+        verify(approvalService).insert(org.mockito.ArgumentMatchers.argThat(approval ->
+                ApprovalAction.REMOVE_SIGN.name().equals(approval.getAction())
+                        && "U2,U3".equals(approval.getTargetUserId())));
+    }
+
+    @Test
     void recordApprovalShouldSwallowInsertFailure() {
         openIdentity();
         stubTaskInfo(taskResp());

@@ -17,8 +17,10 @@ class EnumsCoverageTest {
         assertEquals(6, ApplyStatus.values().length);
         assertEquals(ApplyStatus.RUNNING, ApplyStatus.valueOf("RUNNING"));
 
-        assertEquals(7, ApprovalAction.values().length);
+        assertEquals(9, ApprovalAction.values().length);
         assertEquals(ApprovalAction.SUBMIT, ApprovalAction.valueOf("SUBMIT"));
+        assertEquals(ApprovalAction.ADD_SIGN, ApprovalAction.valueOf("ADD_SIGN"));
+        assertEquals(ApprovalAction.REMOVE_SIGN, ApprovalAction.valueOf("REMOVE_SIGN"));
 
         assertEquals(3, ProcessVersionStatus.values().length);
         assertEquals(ProcessVersionStatus.DEPLOYED, ProcessVersionStatus.valueOf("DEPLOYED"));

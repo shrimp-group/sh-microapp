@@ -13,6 +13,8 @@ public enum ApprovalAction {
     REJECT("驳回"),
     TRANSFER("转办"),
     DELEGATE("委派"),
+    ADD_SIGN("加签"),
+    REMOVE_SIGN("减签"),
     WITHDRAW("撤回"),
     CLAIM("领取"),
     ;
