@@ -29,6 +29,7 @@ import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
 import com.wkclz.micro.flowable.service.FlowableCcService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
+import com.wkclz.micro.flowable.service.FlowableNotifyService;
 import com.wkclz.micro.flowable.service.FlowableProcessService;
 import com.wkclz.redis.helper.RedisIdGenerator;
 import com.wkclz.tool.utils.BeanUtil;
@@ -73,6 +74,8 @@ public class ApplyRest {
     private FlowableApprovalService approvalService;
     @Resource
     private FlowableNodeConfigService nodeConfigService;
+    @Resource
+    private FlowableNotifyService notifyService;
 
     @Operation(summary = "1.流程申请-发起")
     @PostMapping(Route.APPLY_CREATE)
@@ -109,6 +112,8 @@ public class ApplyRest {
         recordSubmit(apply.getId(), instanceResp.getProcessInstanceId(), userCode);
         // 发起成功后检测抄送节点（内部全量降级，失败不影响发起结果）
         ccService.detectAndRecord(instanceResp.getProcessInstanceId());
+        // 发起成功后检测新待办并发送提醒（内部全量降级，失败不影响发起结果）
+        notifyService.detectAndNotify(instanceResp.getProcessInstanceId());
 
         ApplyCreateResp resp = new ApplyCreateResp();
         resp.setApplyCode(applyCode);
@@ -210,6 +215,8 @@ public class ApplyRest {
         recordSubmit(apply.getId(), result.getData().getProcessInstanceId(), userCode);
         // 草稿提交成功后检测抄送节点（内部全量降级，失败不影响提交结果）
         ccService.detectAndRecord(result.getData().getProcessInstanceId());
+        // 草稿提交成功后检测新待办并发送提醒（内部全量降级，失败不影响提交结果）
+        notifyService.detectAndNotify(result.getData().getProcessInstanceId());
 
         ApplyCreateResp resp = new ApplyCreateResp();
         resp.setApplyCode(apply.getApplyCode());

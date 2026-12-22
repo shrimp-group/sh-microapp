@@ -20,6 +20,11 @@
             <artifactId>sh-flowable-client</artifactId>
             <version>1.0.0-SNAPSHOT</version>
         </dependency>
+        <!-- 消息中心默认通知实现（FlowableMsgNotifySpi 经 MsgApi 发送站内消息） -->
+        <dependency>
+            <groupId>com.wkclz.microapp</groupId>
+            <artifactId>micro-msg</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>

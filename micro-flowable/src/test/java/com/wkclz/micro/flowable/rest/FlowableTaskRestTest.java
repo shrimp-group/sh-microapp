@@ -23,6 +23,7 @@ import com.wkclz.micro.flowable.bean.req.ApprovalListReq;
 import com.wkclz.micro.flowable.bean.req.TaskDelegateReq;
 import com.wkclz.micro.flowable.bean.req.TaskRejectReq;
 import com.wkclz.micro.flowable.bean.req.TaskTransferReq;
+import com.wkclz.micro.flowable.bean.req.TaskUrgeReq;
 import com.wkclz.micro.flowable.bean.resp.ApprovalResp;
 import com.wkclz.micro.flowable.bean.resp.ApplyPageResp;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
@@ -30,6 +31,7 @@ import com.wkclz.micro.flowable.service.FlowableApprovalService;
 import com.wkclz.micro.flowable.service.FlowableCallbackService;
 import com.wkclz.micro.flowable.service.FlowableCcService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
+import com.wkclz.micro.flowable.service.FlowableNotifyService;
 import com.wkclz.core.identity.IdentityContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -81,6 +83,8 @@ class FlowableTaskRestTest {
     private FlowableCcService ccService;
     @Mock
     private FlowableCallbackService callbackService;
+    @Mock
+    private FlowableNotifyService notifyService;
 
     @InjectMocks
     private FlowableTaskRest rest;
@@ -265,8 +269,9 @@ class FlowableTaskRestTest {
                         && "U001".equals(approval.getApproverId())));
         // 流程仍有活动任务，不更新申请单状态
         verify(applyService, never()).updateStatusByProcInsId(any(), any());
-        // 通过成功后触发抄送检测
+        // 通过成功后触发抄送检测与新待办提醒
         verify(ccService).detectAndRecord("PI1");
+        verify(notifyService).detectAndNotify("PI1");
         // 流程未结束：仅触发节点流转回调，不触发流程结束回调
         verify(callbackService).onNodeTransition(null, task, ApprovalAction.APPROVE);
         verify(callbackService, never()).onProcessEnd(any(), any());
@@ -344,8 +349,9 @@ class FlowableTaskRestTest {
         assertEquals(1, rest.reject(req).getData());
         verify(approvalService).insert(org.mockito.ArgumentMatchers.argThat(approval ->
                 ApprovalAction.REJECT.name().equals(approval.getAction())));
-        // 驳回成功后触发抄送检测
+        // 驳回成功后触发抄送检测与新待办提醒
         verify(ccService).detectAndRecord("PI1");
+        verify(notifyService).detectAndNotify("PI1");
         // 驳回成功后触发节点流转回调（REJECT）
         verify(callbackService).onNodeTransition(null, task, ApprovalAction.REJECT);
     }
@@ -477,6 +483,18 @@ class FlowableTaskRestTest {
         assertEquals(1, rest.claim(taskIdReq()).getData());
         verify(approvalService).insert(org.mockito.ArgumentMatchers.argThat(approval ->
                 "".equals(approval.getProcInsId())));
+    }
+
+    @Test
+    void urgeShouldDelegateToNotifyService() {
+        TaskUrgeReq req = new TaskUrgeReq();
+        req.setProcInsId("PI1");
+        when(notifyService.urge(req)).thenReturn(2);
+
+        R<Integer> result = rest.urge(req);
+
+        assertEquals(2, result.getData());
+        verify(notifyService).urge(req);
     }
 
     private TaskIdReq taskIdReq() {

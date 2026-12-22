@@ -15,6 +15,7 @@ import com.wkclz.micro.flowable.bean.entity.FlowableNodeConfig;
 import com.wkclz.micro.flowable.bean.enums.ApprovalAction;
 import com.wkclz.micro.flowable.bean.enums.ApplyStatus;
 import com.wkclz.micro.flowable.bean.req.ApprovalListReq;
+import com.wkclz.micro.flowable.bean.req.TaskUrgeReq;
 import com.wkclz.micro.flowable.bean.resp.ApprovalResp;
 import com.wkclz.micro.flowable.bean.resp.ApplyPageResp;
 import com.wkclz.micro.flowable.service.FlowableApplyService;
@@ -22,6 +23,7 @@ import com.wkclz.micro.flowable.service.FlowableApprovalService;
 import com.wkclz.micro.flowable.service.FlowableCallbackService;
 import com.wkclz.micro.flowable.service.FlowableCcService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
+import com.wkclz.micro.flowable.service.FlowableNotifyService;
 import com.wkclz.tool.utils.BeanUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -58,6 +60,8 @@ public class FlowableTaskRest {
     private FlowableCcService ccService;
     @Resource
     private FlowableCallbackService callbackService;
+    @Resource
+    private FlowableNotifyService notifyService;
 
     @Operation(summary = "1.任务审批-待办分页查询")
     @GetMapping(Route.TASK_TODO_PAGE)
@@ -111,12 +115,14 @@ public class FlowableTaskRest {
         R<Integer> result = flowableClient.getTask().complete(req);
         recordApproval(req.getTaskId(), ApprovalAction.APPROVE, req.getComment(), null, task);
         // 若完成后流程已无活动任务，说明流程结束，更新申请单状态为已通过
-        updateApplyStatusIfEnded(task != null ? task.getProcessInstanceId() : null, ApplyStatus.APPROVED);
+        updateApplyStatusIfEnded(procInsIdOf(task), ApplyStatus.APPROVED);
         // 通过成功后检测抄送节点（内部全量降级，失败不影响审批结果）
-        ccService.detectAndRecord(task != null ? task.getProcessInstanceId() : null);
+        ccService.detectAndRecord(procInsIdOf(task));
         // 通过成功后触发节点流转回调（apply 为 null 时内部跳过；内部全量降级）
-        FlowableApply apply = applyService.selectByProcInsId(task != null ? task.getProcessInstanceId() : null);
+        FlowableApply apply = applyService.selectByProcInsId(procInsIdOf(task));
         callbackService.onNodeTransition(apply, task, ApprovalAction.APPROVE);
+        // 通过成功后检测新待办并发送提醒（内部全量降级，失败不影响审批结果）
+        notifyService.detectAndNotify(procInsIdOf(task));
         return result;
     }
 
@@ -161,10 +167,12 @@ public class FlowableTaskRest {
         R<Integer> result = flowableClient.getTask().reject(clientReq);
         recordApproval(req.getTaskId(), ApprovalAction.REJECT, req.getComment(), null, task);
         // 驳回成功后检测抄送节点（重走路径可能再次进入 CC，幂等去重；内部全量降级）
-        ccService.detectAndRecord(task != null ? task.getProcessInstanceId() : null);
+        ccService.detectAndRecord(procInsIdOf(task));
         // 驳回成功后触发节点流转回调（apply 为 null 时内部跳过；内部全量降级）
-        FlowableApply apply = applyService.selectByProcInsId(task != null ? task.getProcessInstanceId() : null);
+        FlowableApply apply = applyService.selectByProcInsId(procInsIdOf(task));
         callbackService.onNodeTransition(apply, task, ApprovalAction.REJECT);
+        // 驳回成功后检测新待办并发送提醒（内部全量降级，失败不影响审批结果）
+        notifyService.detectAndNotify(procInsIdOf(task));
         return result;
     }
 
@@ -180,6 +188,8 @@ public class FlowableTaskRest {
         TaskResp task = getTaskInfo(req.getTaskId());
         R<Integer> result = flowableClient.getTask().transfer(clientReq);
         recordApproval(req.getTaskId(), ApprovalAction.TRANSFER, req.getComment(), req.getTargetUserId(), task);
+        // 转办成功后检测新待办并发送提醒（新受理人；内部全量降级，失败不影响审批结果）
+        notifyService.detectAndNotify(procInsIdOf(task));
         return result;
     }
 
@@ -195,6 +205,8 @@ public class FlowableTaskRest {
         TaskResp task = getTaskInfo(req.getTaskId());
         R<Integer> result = flowableClient.getTask().delegate(clientReq);
         recordApproval(req.getTaskId(), ApprovalAction.DELEGATE, req.getComment(), req.getTargetUserId(), task);
+        // 委派成功后检测新待办并发送提醒（被委派人；内部全量降级，失败不影响审批结果）
+        notifyService.detectAndNotify(procInsIdOf(task));
         return result;
     }
 
@@ -211,6 +223,8 @@ public class FlowableTaskRest {
         TaskResp task = getTaskInfo(req.getTaskId());
         R<Integer> result = flowableClient.getTask().addSign(clientReq);
         recordApproval(req.getTaskId(), ApprovalAction.ADD_SIGN, req.getComment(), String.join(",", req.getUserIds()), task);
+        // 加签成功后检测新待办并发送提醒（被加签人；内部全量降级，失败不影响审批结果）
+        notifyService.detectAndNotify(procInsIdOf(task));
         return result;
     }
 
@@ -227,6 +241,13 @@ public class FlowableTaskRest {
         R<Integer> result = flowableClient.getTask().removeSign(clientReq);
         recordApproval(req.getTaskId(), ApprovalAction.REMOVE_SIGN, req.getComment(), String.join(",", req.getUserIds()), task);
         return result;
+    }
+
+    @Operation(summary = "13.任务审批-催办", description = "发起人对运行实例当前活动任务审批人发送催办通知，同一实例同一审批人默认 30 分钟内仅一次")
+    @PostMapping(Route.TASK_URGE)
+    public R<Integer> urge(@Valid @RequestBody TaskUrgeReq req) {
+        log.info("任务催办: procInsId={}", req.getProcInsId());
+        return R.ok(notifyService.urge(req));
     }
 
     /**
@@ -275,7 +296,7 @@ public class FlowableTaskRest {
      */
     private void recordApproval(String taskId, ApprovalAction action, String comment, String targetUserId, TaskResp task) {
         try {
-            String procInsId = task != null ? task.getProcessInstanceId() : null;
+            String procInsId = procInsIdOf(task);
             FlowableApproval approval = new FlowableApproval();
             approval.setTaskId(taskId);
             approval.setProcInsId(procInsId != null ? procInsId : "");
@@ -312,6 +333,11 @@ public class FlowableTaskRest {
             log.error("查询任务详情失败: taskId={}", taskId, e);
             return null;
         }
+    }
+
+    /** 任务详情的流程实例 ID，任务缺失时返回 null（供状态同步/抄送/回调/提醒等挂接复用） */
+    private String procInsIdOf(TaskResp task) {
+        return task != null ? task.getProcessInstanceId() : null;
     }
 
     /**

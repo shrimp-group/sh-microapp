@@ -27,6 +27,7 @@ import com.wkclz.micro.flowable.service.FlowableApplyService;
 import com.wkclz.micro.flowable.service.FlowableApprovalService;
 import com.wkclz.micro.flowable.service.FlowableCcService;
 import com.wkclz.micro.flowable.service.FlowableNodeConfigService;
+import com.wkclz.micro.flowable.service.FlowableNotifyService;
 import com.wkclz.micro.flowable.service.FlowableProcessService;
 import com.wkclz.core.identity.IdentityContext;
 import com.wkclz.redis.helper.RedisIdGenerator;
@@ -80,6 +81,8 @@ class ApplyRestTest {
     private FlowableApprovalService approvalService;
     @Mock
     private FlowableCcService ccService;
+    @Mock
+    private FlowableNotifyService notifyService;
 
     @InjectMocks
     private ApplyRest rest;
@@ -189,8 +192,9 @@ class ApplyRestTest {
         verify(applyService).updateByIdSelective(any(FlowableApply.class));
         // 记录发起审批意见
         verify(approvalService).insert(any(com.wkclz.micro.flowable.bean.entity.FlowableApproval.class));
-        // 发起成功后触发抄送检测
+        // 发起成功后触发抄送检测与新待办提醒
         verify(ccService).detectAndRecord("PI1");
+        verify(notifyService).detectAndNotify("PI1");
     }
 
     @Test
@@ -396,8 +400,9 @@ class ApplyRestTest {
         assertEquals("PI1", result.getData().getProcInsId());
         verify(applyService).updateByIdSelective(any(FlowableApply.class));
         verify(approvalService).insert(any(com.wkclz.micro.flowable.bean.entity.FlowableApproval.class));
-        // 草稿提交成功后触发抄送检测
+        // 草稿提交成功后触发抄送检测与新待办提醒
         verify(ccService).detectAndRecord("PI1");
+        verify(notifyService).detectAndNotify("PI1");
     }
 
     @Test

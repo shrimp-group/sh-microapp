@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wkclz.micro.flowable.mapper.FlowableNotifyRecordMapper">
+
+    <!-- 批量幂等查询：按流程实例 + 通知类型 + 目标用户集合查已有通知记录 -->
+    <select id="selectByProcInsIdAndTypeAndUsers" resultType="com.wkclz.micro.flowable.bean.entity.FlowableNotifyRecord">
+        SELECT
+            *
+        FROM
+            flowable_notify_record
+        WHERE
+            deleted = 0
+            AND proc_ins_id = #{procInsId}
+            AND notify_type = #{notifyType}
+            AND user_code IN
+            <foreach collection="userCodes" item="item" open="(" separator="," close=")">
+                #{item}
+            </foreach>
+    </select>
+
+    <!-- 最近一次催办记录：按通知时间倒序取首条（催办频控用） -->
+    <select id="selectLatestUrge" resultType="com.wkclz.micro.flowable.bean.entity.FlowableNotifyRecord">
+        SELECT
+            *
+        FROM
+            flowable_notify_record
+        WHERE
+            deleted = 0
+            AND proc_ins_id = #{procInsId}
+            AND user_code = #{userCode}
+            AND notify_type = 'URGE'
+        ORDER BY
+            notify_time DESC
+        LIMIT 1
+    </select>
+
+    <!-- 催办频控刷新：唯一索引冲突转按 id 刷新通知时间（旁路记录不走乐观锁） -->
+    <update id="updateNotifyTime">
+        UPDATE
+            flowable_notify_record
+        SET
+            notify_time = #{notifyTime}
+        WHERE
+            deleted = 0
+            AND id = #{id}
+    </update>
+
+</mapper>
