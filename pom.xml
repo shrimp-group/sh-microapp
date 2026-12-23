@@ -53,7 +53,6 @@
         <module>micro-rmcheck</module>
         <module>micro-seq</module>
         <module>micro-flowable</module>
-        <module>micro-wxapp</module>
         <module>micro-wxmp</module>
         <module>micro-report</module>
         <module>micro-autotest</module>
@@ -161,11 +160,6 @@
             <dependency>
                 <groupId>com.wkclz.microapp</groupId>
                 <artifactId>micro-flowable</artifactId>
-                <version>${revision}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.wkclz.microapp</groupId>
-                <artifactId>micro-wxapp</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>

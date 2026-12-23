@@ -1,7 +1,7 @@
 # sh-microapp 系统风险评估报告
 
 **评估日期**：2026-06-02
-**评估范围**：sh-microapp 全部 18 个模块源代码
+**评估范围**：sh-microapp 全部 17 个模块源代码（2026-12-23 小程序模块移出至独立工程后）
 **评估方法**：静态代码审计 + 架构分析
 
 ---
@@ -11,8 +11,8 @@
 | 严重等级 | 数量 | 涉及模块 |
 |----------|------|----------|
 | 🔴 严重 (Critical) | 3 | micro-dbview, micro-fun, micro-pay |
-| 🟠 高 (High) | 14 | micro-pay, micro-fileos, micro-dbview, micro-seq, micro-mask, micro-fun, micro-wxmp, micro-wxapp |
-| 🟡 中 (Medium) | 15 | micro-pay, micro-fileos, micro-dbview, micro-mask, micro-wxapp, 多模块缓存 |
+| 🟠 高 (High) | 14 | micro-pay, micro-fileos, micro-dbview, micro-seq, micro-mask, micro-fun, micro-wxmp |
+| 🟡 中 (Medium) | 15 | micro-pay, micro-fileos, micro-dbview, micro-mask, 多模块缓存 |
 | 🔵 低 (Low) | 8 | 多模块 |
 
 ---
@@ -171,15 +171,14 @@ public static boolean getClearFlag() {
 
 **建议**：为 `CACHE_TIME` 和 `CACHE_ITEM` 添加 `volatile` 修饰符。
 
-### 3.4 🟡 WxMp/WxMa 配置 HashMap 非线程安全 — micro-wxmp/wxapp
+### 3.4 🟡 WxMp 配置 HashMap 非线程安全 — micro-wxmp
 
 **位置**：
 - [WxMpConfiguration.java](micro-wxmp/src/main/java/com/wkclz/micro/wxmp/config/WxMpConfiguration.java) → `MP_SERVICES`
-- [WxMaConfiguration.java](micro-wxapp/src/main/java/com/wkclz/micro/wxapp/config/WxMaConfiguration.java) → `MA_TENANT_SERVICES`
 
 **问题**：使用 `Maps.newHashMap()` 创建普通 HashMap，`init()` 虽然是 `synchronized`，但 `getMpService()` 中先读后写（check-then-act）不是原子的，可能两个线程同时发现 `mpService == null` 并同时进入 `init()`。
 
-**建议**：将 `MP_SERVICES`/`MA_TENANT_SERVICES` 改为 `ConcurrentHashMap`。
+**建议**：将 `MP_SERVICES` 改为 `ConcurrentHashMap`。
 
 ### 3.5 🟡 computeIfAbsent 中调用数据库 — micro-fun
 
@@ -293,7 +292,6 @@ bizContent.put("total_amount", totalAmount);
 - [WxpayClientCache.java](micro-pay/src/main/java/com/wkclz/micro/pay/cache/WxpayClientCache.java) — 微信支付私钥/证书
 - [AlipayClientCache.java](micro-pay/src/main/java/com/wkclz/micro/pay/cache/AlipayClientCache.java) — 支付宝商户私钥
 - [WxMpConfiguration.java](micro-wxmp/src/main/java/com/wkclz/micro/wxmp/config/WxMpConfiguration.java) — 公众号 AppSecret
-- [WxMaConfiguration.java](micro-wxapp/src/main/java/com/wkclz/micro/wxapp/config/WxMaConfiguration.java) — 小程序 AppSecret
 
 **问题**：所有敏感凭据（OSS 密钥、支付私钥、AppSecret）以明文 String 缓存在静态 Map 中，任何能访问 JVM 内存的攻击者（如反序列化漏洞、堆转储泄露）都可获取全部密钥。
 
@@ -374,19 +372,17 @@ bizContent.put("total_amount", totalAmount);
 
 #### 🟠 缺乏结构化审计日志 — 全局
 
-**问题**：除 micro-audit 模块提供数据变更审计外，系统缺乏安全事件审计日志（如登录失败、权限拒绝、异常请求）。`logHandler`（micro-wxapp）将用户消息内容原样回显，可能泄露系统内部处理逻辑。
+**问题**：除 micro-audit 模块提供数据变更审计外，系统缺乏安全事件审计日志（如登录失败、权限拒绝、异常请求）。
 
 **建议**：
 1. 增加安全事件审计日志（登录、权限变更、异常访问）
-2. 移除 `logHandler` 中的消息回显逻辑
-3. 统一日志格式，增加 traceId 便于链路追踪
+2. 统一日志格式，增加 traceId 便于链路追踪
 
 #### 🟡 异常处理不规范 — 多模块
 
 **问题**：
 - `WxpayClientCache.check()` 抛出 `NullPointerException` 而非 `ValidationException`
 - `AlipayClientCache.init()` 抛出 `RuntimeException` 而非 `ValidationException`
-- `WxMaConfiguration` 使用 `e.printStackTrace()` 而非 SLF4J
 
 **建议**：统一使用 `ValidationException` 或其他 CommonException 子类，禁止 `e.printStackTrace()`。
 
@@ -438,7 +434,7 @@ bizContent.put("total_amount", totalAmount);
 #### 🟠 个人信息保护合规 — 多模块
 
 **问题**：
-1. micro-wxapp/wxmp 收集用户 openid、手机号、昵称、头像等个人信息，未发现明确的隐私政策同意机制
+1. micro-wxmp 收集用户 openid、手机号、昵称、头像等个人信息，未发现明确的隐私政策同意机制
 2. micro-mask 的脱敏规则更新可能丢失（见 5.3），导致个人信息泄露
 3. micro-audit 记录的数据变更日志包含完整实体快照，可能包含个人信息，未设置数据保留期限
 
@@ -460,7 +456,7 @@ bizContent.put("total_amount", totalAmount);
 
 #### 🟡 Mapper 目录命名不统一 — 全局
 
-**问题**：部分模块用 `dao/`（micro-audit/mask/seq/pay/pdf/rmcheck/fun/wxmp），部分用 `mapper/`（micro-dict/fileos/form/material/msg/wxapp/k8s），两者功能完全相同但命名不一致，增加新人理解成本。
+**问题**：部分模块用 `dao/`（micro-audit/mask/seq/pay/pdf/rmcheck/fun/wxmp），部分用 `mapper/`（micro-dict/fileos/form/material/msg/k8s），两者功能完全相同但命名不一致，增加新人理解成本。
 
 **建议**：统一为 `mapper/`（与 MyBatis 惯例一致），或至少在 AGENTS.md 中明确说明。
 

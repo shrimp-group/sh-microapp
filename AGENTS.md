@@ -32,7 +32,7 @@
 │  micro-dict    micro-fileos  micro-form    micro-msg         │
 │  micro-audit   micro-pdf     micro-mask    micro-pay         │
 │  micro-seq     micro-fun     micro-k8s     micro-liteflow    │
-│  micro-rmcheck micro-material micro-wxapp  micro-wxmp        │
+│  micro-rmcheck micro-material micro-wxmp                     │
 │  micro-autotest micro-report  micro-dag    micro-dbview      │
 │  micro-points  micro-flowable                                 │
 └─────────────────────────────────────────────────────────────┘
@@ -95,7 +95,6 @@
 
 | 模块 | 说明 | API 前缀 | 核心能力 |
 |------|------|----------|----------|
-| `micro-wxapp` | 微信小程序 | `/micro-wxapp` | 小程序登录/用户管理/配置/媒体上传 |
 | `micro-wxmp` | 微信公众号 | `/micro-wxmp` | 公众号消息处理/事件处理/客服消息/用户管理 |
 
 ### 基础设施类
@@ -251,7 +250,7 @@ public class XxxRest {
 
 ```
 micro-dict ← micro-form/micro-mask/micro-seq (字典选项/脱敏字典/序列号类型，数据层引用，无代码依赖)
-micro-fileos ← micro-wxapp/micro-wxmp (FileosSignApi 签名头像)、micro-material (FileosDeleteApi/FileosSignApi)
+micro-fileos ← micro-wxmp (FileosSignApi 签名头像)、micro-material (FileosDeleteApi/FileosSignApi)
 micro-points ← micro-pay (积分支付/退款积分回退)
 micro-ds-client ← micro-ds-manager (维护端依赖运行时，数据源变更后 refresh 活跃池)
 micro-config-client ← micro-config-manager (维护端依赖运行时，变更后 afterCommit 仅发布信号事件，client 自查 DB 重拉快照并刷新 @Value)

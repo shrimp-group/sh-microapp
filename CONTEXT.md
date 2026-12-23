@@ -19,7 +19,7 @@ sh-microapp 是微应用集合项目，每个模块承接相对独立的业务�
 - **消息通知**：消息(micro-msg)、数据脱敏(micro-mask)
 - **审计校验**：变更审计(micro-audit)、删除合规(micro-rmcheck)
 - **支付**：微信支付/支付宝(micro-pay)
-- **微信**：小程序(micro-wxapp)、公众号(micro-wxmp)
+- **微信**：公众号(micro-wxmp)
 - **基础设施**：规则引擎(micro-liteflow)、函数管理(micro-fun)、K8s(micro-k8s)、自动化测试(micro-autotest)、报表(micro-report)、数据视图(micro-dbview)
 
 ## 关键约束
@@ -37,6 +37,6 @@ sh-microapp 是微应用集合项目，每个模块承接相对独立的业务�
 - Redis (Lettuce)：缓存与消息
 - PageHelper：分页查询
 - 微信支付 SDK / 支付宝 SDK：支付集成
-- WxJava：微信小程序/公众号 SDK
+- WxJava：微信公众号 SDK
 - LiteFlow：规则引擎
 - XXL-Job：定时任务
