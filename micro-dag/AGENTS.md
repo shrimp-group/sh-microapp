@@ -104,6 +104,7 @@ GraalJS 依赖为 optional，classpath 缺失时 `demo-script-exec` 自动跳过
 - 节点参数 schema：NodeHandler.paramSchema() 声明参数定义（NodeParamDef：key/label/type/必填/requiredWhen/范围/选项），随 handler/list 下发，设计器按定义渲染参数表单（表单/JSON 双模式）；DagValidator 保存与发布时按定义校验（必填/范围/CRON/DATETIME/SELECT/KEY_VALUE），schema 未声明的自由键不拦截；免 handler 的 START 节点 cron 校验按 nodeType 兜底
 - 入口/汇点约束：定义必须恰有 1 个 START 与 1 个 END，START 为唯一入口（全图仅其入度为 0）、END 为唯一汇点（全图仅其出度为 0），保存与发布共用校验（publish 内旧的"缺少起始节点"临时检查已删除）
 - 版本行乐观锁占位：updateDraft 入口与 publish 状态翻转均走乐观锁更新（BaseMapper updateById 自动 version+1），影响 0 行时显式拒绝（"草稿/版本正在被其他操作处理"），防止并发保存/发布的双事务"先删后插"撞 dag_node/dag_edge 唯一键（uk_def_node）；createDraft 的并发由 uk_code_version 唯一索引兜底（DuplicateKeyException 转业务提示）
+- 节点/边批量重建：保存/发布重建 dag_node/dag_edge 行采用 insertBatch/deleteByIds 批量 SQL（服务层空列表显式跳过），SQL 条数与节点/边数量无关，保存耗时与节点数解耦
 - 就绪领取唯一入口：DagScheduler.scan() 的 casClaim，防重复执行
 - 故障转移：租约过期（lease_expire_time < now）→ attempt ≤ maxRetry 重置 PENDING 重派，attempt 耗尽置 FAILED（error_msg=租约过期回收，重试次数已耗尽）
 - 重试：失败且 attempt ≤ maxRetry → RETRYING + next_retry_time，到期由调度提升

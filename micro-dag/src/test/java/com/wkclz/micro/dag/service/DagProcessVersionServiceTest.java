@@ -35,9 +35,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -157,10 +157,13 @@ class DagProcessVersionServiceTest {
         // 版本行乐观锁更新成功（占位翻转状态）
         when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(1);
         when(mapper.selectOneByEntity(any())).thenReturn(d);
-        when(nodeMapper.selectByEntity(any())).thenReturn(List.of(
+        // publish 顺序：load 读旧版本行 → 删除旧版本行（收集 id）→ 版本提升后重建先删新版本行（新版本无行，返回空跳过删除）
+        List<DagNode> oldNodeRows = List.of(
             nodeRow("start", NodeType.START.getCode(), null), nodeRow("a", null, "h1"),
-            nodeRow("end", NodeType.END.getCode(), null)));
-        when(edgeMapper.selectByEntity(any())).thenReturn(List.of(edgeRow("start", "a"), edgeRow("a", "end")));
+            nodeRow("end", NodeType.END.getCode(), null));
+        List<DagEdge> oldEdgeRows = List.of(edgeRow("start", "a"), edgeRow("a", "end"));
+        when(nodeMapper.selectByEntity(any())).thenReturn(oldNodeRows, oldNodeRows, List.of());
+        when(edgeMapper.selectByEntity(any())).thenReturn(oldEdgeRows, oldEdgeRows, List.of());
         DagProcessVersion existing = new DagProcessVersion();
         existing.setDagVersion(1);
         existing.setStatus("PUBLISHED");
@@ -172,10 +175,12 @@ class DagProcessVersionServiceTest {
         assertEquals("PUBLISHED", d.getStatus());
         // 发布成功广播触发器刷新（事件驱动重建触发状态）
         verify(publisher).publishTriggerRefresh(d.getDagCode());
-        // 节点/边行随发布版本重挂，新版本可 load（否则发布后设计详情报"版本无节点"）
-        ArgumentCaptor<DagNode> nodeCaptor = ArgumentCaptor.forClass(DagNode.class);
-        verify(nodeMapper, times(3)).insert(nodeCaptor.capture());
-        for (DagNode row : nodeCaptor.getAllValues()) {
+        // 旧版本节点/边行按 id 批量逻辑删除；新行随发布版本 insertBatch 重挂（新版本可 load，否则发布后设计详情报"版本无节点"）
+        verify(nodeMapper).deleteByIds(anyList());
+        verify(edgeMapper).deleteByIds(anyList());
+        ArgumentCaptor<List<DagNode>> nodeCaptor = ArgumentCaptor.captor();
+        verify(nodeMapper).insertBatch(nodeCaptor.capture());
+        for (DagNode row : nodeCaptor.getValue()) {
             assertEquals(2, row.getDagVersion());
         }
     }
@@ -217,9 +222,10 @@ class DagProcessVersionServiceTest {
         Integer v = service.publish(1L);
 
         assertEquals(1, v);
-        ArgumentCaptor<DagNode> nodeCaptor = ArgumentCaptor.forClass(DagNode.class);
-        verify(nodeMapper, times(3)).insert(nodeCaptor.capture());
-        for (DagNode row : nodeCaptor.getAllValues()) {
+        // 节点行随发布版本 insertBatch 重挂
+        ArgumentCaptor<List<DagNode>> nodeCaptor = ArgumentCaptor.captor();
+        verify(nodeMapper).insertBatch(nodeCaptor.capture());
+        for (DagNode row : nodeCaptor.getValue()) {
             assertEquals(1, row.getDagVersion());
         }
     }
@@ -250,7 +256,11 @@ class DagProcessVersionServiceTest {
         ArgumentCaptor<DagProcess> pCap = ArgumentCaptor.forClass(DagProcess.class);
         verify(processMapper).updateById(pCap.capture());
         assertEquals("新名", pCap.getValue().getDagName());
-        verify(nodeMapper, times(3)).insert(any());
+        // 无旧行：跳过批量删除；3 节点一条 insertBatch
+        verify(nodeMapper, never()).deleteByIds(anyList());
+        ArgumentCaptor<List<DagNode>> nodeCap = ArgumentCaptor.captor();
+        verify(nodeMapper).insertBatch(nodeCap.capture());
+        assertEquals(3, nodeCap.getValue().size());
     }
 
     @Test
@@ -417,8 +427,15 @@ class DagProcessVersionServiceTest {
 
         assertEquals(1L, id);
         verify(processMapper).updateById(any(DagProcess.class));
-        verify(nodeMapper, times(3)).insert(any(DagNode.class));
-        verify(edgeMapper, times(2)).insert(any(DagEdge.class));
+        // 无旧行：跳过批量删除；3 节点 2 边各一条 insertBatch
+        verify(nodeMapper, never()).deleteByIds(anyList());
+        verify(edgeMapper, never()).deleteByIds(anyList());
+        ArgumentCaptor<List<DagNode>> nodeCap = ArgumentCaptor.captor();
+        verify(nodeMapper).insertBatch(nodeCap.capture());
+        assertEquals(3, nodeCap.getValue().size());
+        ArgumentCaptor<List<DagEdge>> edgeCap = ArgumentCaptor.captor();
+        verify(edgeMapper).insertBatch(edgeCap.capture());
+        assertEquals(2, edgeCap.getValue().size());
     }
 
     @Test
@@ -430,7 +447,8 @@ class DagProcessVersionServiceTest {
         ValidationException e = assertThrows(ValidationException.class,
             () -> service.updateDraft(updateReq(9L, "名")));
         assertTrue(e.getMessage().contains("草稿正在被其他操作处理"));
-        verify(nodeMapper, never()).insert(any(DagNode.class));
+        verify(nodeMapper, never()).deleteByIds(anyList());
+        verify(nodeMapper, never()).insertBatch(anyList());
     }
 
     @Test
@@ -458,6 +476,54 @@ class DagProcessVersionServiceTest {
         service.updateDraft(updateReq(9L, "同名"));
 
         verify(processMapper, never()).updateById(any(DagProcess.class));
+    }
+
+    @Test
+    void updateDraft_oldNodesOnly_nodeBatchDeleted_edgeDeleteSkipped() {
+        // 旧行仅节点存在（边行为空）→ 节点按 id 批量删除，边侧空列表跳过 deleteByIds；插入侧按定义批量插入
+        DagNode n1 = nodeRow("start", NodeType.START.getCode(), null);
+        n1.setId(11L);
+        DagNode n2 = nodeRow("a", null, "h1");
+        n2.setId(12L);
+        DagNode n3 = nodeRow("end", NodeType.END.getCode(), null);
+        n3.setId(13L);
+        when(mapper.selectById(9L)).thenReturn(version());
+        when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(1);
+        when(processMapper.selectOneByEntity(any())).thenReturn(process());
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of(n1, n2, n3));
+        when(edgeMapper.selectByEntity(any())).thenReturn(List.of());
+
+        service.updateDraft(updateReq(9L, "新名"));
+
+        ArgumentCaptor<List<Long>> nodeIdsCap = ArgumentCaptor.captor();
+        verify(nodeMapper).deleteByIds(nodeIdsCap.capture());
+        assertEquals(List.of(11L, 12L, 13L), nodeIdsCap.getValue());
+        verify(edgeMapper, never()).deleteByIds(anyList());
+        verify(nodeMapper).insertBatch(anyList());
+        verify(edgeMapper).insertBatch(anyList());
+    }
+
+    @Test
+    void updateDraft_emptyDef_skipsBatchSql() {
+        // 防御性判空：定义节点/边列表为空时，批量删除与批量插入均跳过，不抛异常
+        DagValidator lenientValidator = mock(DagValidator.class);
+        when(lenientValidator.validate(any(), any())).thenReturn(List.of());
+        ReflectionTestUtils.setField(service, "validator", lenientValidator);
+        when(mapper.selectById(9L)).thenReturn(version());
+        when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(1);
+        when(processMapper.selectOneByEntity(any())).thenReturn(process());
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of());
+        when(edgeMapper.selectByEntity(any())).thenReturn(List.of());
+
+        ProcessVersionUpdateReq req = updateReq(9L, "名");
+        req.setNodes(List.of());
+        req.setEdges(List.of());
+        service.updateDraft(req);
+
+        verify(nodeMapper, never()).deleteByIds(anyList());
+        verify(edgeMapper, never()).deleteByIds(anyList());
+        verify(nodeMapper, never()).insertBatch(anyList());
+        verify(edgeMapper, never()).insertBatch(anyList());
     }
 
     // ---------- publish ----------
@@ -497,7 +563,8 @@ class DagProcessVersionServiceTest {
 
         ValidationException e = assertThrows(ValidationException.class, () -> service.publish(1L));
         assertTrue(e.getMessage().contains("版本正在被其他操作处理"));
-        verify(nodeMapper, never()).insert(any(DagNode.class));
+        // 重建被跳过：不发生节点批量插入（旧行删除发生在乐观锁占位之前，不受影响）
+        verify(nodeMapper, never()).insertBatch(anyList());
     }
 
     // ---------- detail / versionList ----------

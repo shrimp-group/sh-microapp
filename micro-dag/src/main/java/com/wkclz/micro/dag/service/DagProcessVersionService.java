@@ -305,9 +305,10 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
         return def;
     }
 
-    /** 重建该版本的节点/边行（草稿编辑全量覆盖，先删后插） */
+    /** 重建该版本的节点/边行（草稿编辑全量覆盖，先删后插；节点/边行 insertBatch 批量插入，空列表跳过） */
     private void rebuildNodesAndEdges(DagProcessVersion entity, DagDefModel def) {
         deleteNodesAndEdges(entity.getDagCode(), entity.getDagVersion());
+        List<DagNode> nodeRows = new ArrayList<>();
         for (NodeDef n : def.getNodes()) {
             DagNode row = new DagNode();
             row.setDagCode(entity.getDagCode());
@@ -323,8 +324,12 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
             row.setParamsJson(JsonUtils.toJson(n.getParams() == null ? Map.of() : n.getParams()));
             row.setPosX(n.getPosX());
             row.setPosY(n.getPosY());
-            nodeMapper.insert(row);
+            nodeRows.add(row);
         }
+        if (!nodeRows.isEmpty()) {
+            nodeMapper.insertBatch(nodeRows);
+        }
+        List<DagEdge> edgeRows = new ArrayList<>();
         for (EdgeDef e : def.getEdges()) {
             DagEdge row = new DagEdge();
             row.setDagCode(entity.getDagCode());
@@ -334,23 +339,29 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
             row.setToCode(e.getToCode());
             row.setType(e.getType() == null ? DagConstants.EDGE_TYPE_NORMAL : e.getType());
             row.setWhenExpr(e.getWhenExpr());
-            edgeMapper.insert(row);
+            edgeRows.add(row);
+        }
+        if (!edgeRows.isEmpty()) {
+            edgeMapper.insertBatch(edgeRows);
         }
     }
 
-    /** 删除指定版本的节点/边行（版本重挂与草稿覆盖共用） */
+    /** 删除指定版本的节点/边行（版本重挂与草稿覆盖共用；收集 id 后 deleteByIds 批量逻辑删除，空列表跳过） */
     private void deleteNodesAndEdges(String dagCode, Integer dagVersion) {
+        log.info("micro-dag: 批量删除版本节点/边行 dagCode={} dagVersion={}", dagCode, dagVersion);
         DagNode nodeDel = new DagNode();
         nodeDel.setDagCode(dagCode);
         nodeDel.setDagVersion(dagVersion);
-        for (DagNode old : nodeMapper.selectByEntity(nodeDel)) {
-            nodeMapper.deleteById(old.getId());
+        List<Long> nodeIds = nodeMapper.selectByEntity(nodeDel).stream().map(DagNode::getId).toList();
+        if (!nodeIds.isEmpty()) {
+            nodeMapper.deleteByIds(nodeIds);
         }
         DagEdge edgeDel = new DagEdge();
         edgeDel.setDagCode(dagCode);
         edgeDel.setDagVersion(dagVersion);
-        for (DagEdge old : edgeMapper.selectByEntity(edgeDel)) {
-            edgeMapper.deleteById(old.getId());
+        List<Long> edgeIds = edgeMapper.selectByEntity(edgeDel).stream().map(DagEdge::getId).toList();
+        if (!edgeIds.isEmpty()) {
+            edgeMapper.deleteByIds(edgeIds);
         }
     }
 }
