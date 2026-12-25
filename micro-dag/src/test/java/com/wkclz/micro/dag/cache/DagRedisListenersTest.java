@@ -1,8 +1,10 @@
 package com.wkclz.micro.dag.cache;
 
+import com.wkclz.micro.dag.bean.constant.DagChannel;
 import com.wkclz.micro.dag.config.DagProperties;
 import com.wkclz.micro.dag.scheduler.DagScheduler;
 import com.wkclz.micro.dag.scheduler.DagTriggerScheduler;
+import com.wkclz.micro.dag.service.DagProcessVersionService;
 import com.wkclz.micro.dag.worker.DagWorkerExecutor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +33,7 @@ class DagRedisListenersTest {
     private DagWorkerExecutor worker;
     private DagScheduler scheduler;
     private DagTriggerScheduler triggerScheduler;
+    private DagProcessVersionService versionService;
     private RedisMessageListenerContainer container;
     private DagProperties properties;
 
@@ -39,6 +42,7 @@ class DagRedisListenersTest {
         worker = mock(DagWorkerExecutor.class);
         scheduler = mock(DagScheduler.class);
         triggerScheduler = mock(DagTriggerScheduler.class);
+        versionService = mock(DagProcessVersionService.class);
         container = mock(RedisMessageListenerContainer.class);
         properties = new DagProperties();
     }
@@ -62,6 +66,7 @@ class DagRedisListenersTest {
     private DagTriggerRefreshListener triggerRefreshListener() {
         DagTriggerRefreshListener listener = new DagTriggerRefreshListener();
         ReflectionTestUtils.setField(listener, "triggerScheduler", triggerScheduler);
+        ReflectionTestUtils.setField(listener, "versionService", versionService);
         ReflectionTestUtils.setField(listener, "redisMessageListenerContainer", container);
         ReflectionTestUtils.setField(listener, "properties", properties);
         return listener;
@@ -182,6 +187,8 @@ class DagRedisListenersTest {
         listener.onMessage(message("dag_1"), null);
 
         verify(triggerScheduler).refresh("dag_1");
+        // 广播同步失效本机定义缓存（对应 dagCode 条目）
+        verify(versionService).evictDefCache("dag_1");
     }
 
     @Test
@@ -190,7 +197,8 @@ class DagRedisListenersTest {
 
         listener.onMessage(message(""), null);
 
-        // 空 dagCode → 全量重建
+        // 空 dagCode → 全量重建 + 清空全部定义缓存
         verify(triggerScheduler).refresh("");
+        verify(versionService).evictDefCache("");
     }
 }

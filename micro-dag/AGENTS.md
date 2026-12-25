@@ -54,6 +54,7 @@ public class DataFetchHandler implements NodeHandler {
 | dag.trigger.fallback-interval-ms | 300000 | 事件丢失时的低频兜底校对间隔，<=0 禁用（纯事件驱动） |
 | dag.log.max-chars | 8000 | 单节点过程日志缓冲上限（字符数），超出丢弃并标记截断 |
 | dag.log.flush-interval-ms | 3000 | 过程日志定时落库间隔 |
+| dag.def-cache-ttl-ms | 30000 | 定义加载缓存 TTL（load 结果按 dagCode:version 进程内缓存），<=0 关闭缓存 |
 
 ## 系统 Handler（内置，永久生效）
 
@@ -105,6 +106,11 @@ GraalJS 依赖为 optional，classpath 缺失时 `demo-script-exec` 自动跳过
 - 入口/汇点约束：定义必须恰有 1 个 START 与 1 个 END，START 为唯一入口（全图仅其入度为 0）、END 为唯一汇点（全图仅其出度为 0），保存与发布共用校验（publish 内旧的"缺少起始节点"临时检查已删除）
 - 版本行乐观锁占位：updateDraft 入口与 publish 状态翻转均走乐观锁更新（BaseMapper updateById 自动 version+1），影响 0 行时显式拒绝（"草稿/版本正在被其他操作处理"），防止并发保存/发布的双事务"先删后插"撞 dag_node/dag_edge 唯一键（uk_def_node）；createDraft 的并发由 uk_code_version 唯一索引兜底（DuplicateKeyException 转业务提示）
 - 节点/边批量重建：保存/发布重建 dag_node/dag_edge 行采用 insertBatch/deleteByIds 批量 SQL（服务层空列表显式跳过），SQL 条数与节点/边数量无关，保存耗时与节点数解耦
+- 执行日志批量化：级联跳过（advance）/干预重跑（rerunFrom/跳过补救）/租约回收/过程日志 flusher 的多条执行记录收集后单次 logBatch→insertBatch 落库（空列表跳过，flusher 逐 ctx drain 后合并落库）
+- 节点状态批量更新：级联跳过（cascadeSkipNodes）/干预重跑（resetForRerun）/跳过补救（resetForRescue）/终止中断（interruptRunningNodes）为单条批量 UPDATE（instance_code + node_code IN 定位，version 自增），循环内无单条 DB 操作（终止广播循环内仅 Redis 发布）；单节点干预（interrupt/params/reset/rerun）仍走乐观锁 updateById
+- 边类型枚举：EdgeType（NORMAL/CONDITION），定义保存时 type 为空默认 NORMAL
+- 流程分页聚合：流程分页的版本状态聚合为单次 listByDagCodes IN 批量查询 + 内存按 dagCode 分组（原逐行 selectByEntity N+1 已消除），EDITING/PUBLISHED 聚合语义不变
+- 定义加载缓存：load(dagCode, dagVersion) 结果按 dagCode:version 进程内缓存（TTL dag.def-cache-ttl-ms 兜底，<=0 关闭），本机 createDraft/updateDraft/publish 重建节点/边行后失效该 dagCode 全部条目，其他节点经 TRIGGER_REFRESH 广播同步失效（空 dagCode 清空全部）；DagDefModel 为不可变快照（主表改名后 dagName 在 TTL 内可能旧值，由 TTL 兜底）
 - 就绪领取唯一入口：DagScheduler.scan() 的 casClaim，防重复执行
 - 故障转移：租约过期（lease_expire_time < now）→ attempt ≤ maxRetry 重置 PENDING 重派，attempt 耗尽置 FAILED（error_msg=租约过期回收，重试次数已耗尽）
 - 重试：失败且 attempt ≤ maxRetry → RETRYING + next_retry_time，到期由调度提升

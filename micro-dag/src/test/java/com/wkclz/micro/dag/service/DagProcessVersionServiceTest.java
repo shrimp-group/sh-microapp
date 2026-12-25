@@ -15,6 +15,7 @@ import com.wkclz.micro.dag.bean.enums.NodeType;
 import com.wkclz.micro.dag.bean.enums.ProcessStatus;
 import com.wkclz.micro.dag.bean.req.ProcessVersionCreateReq;
 import com.wkclz.micro.dag.bean.req.ProcessVersionUpdateReq;
+import com.wkclz.micro.dag.config.DagProperties;
 import com.wkclz.micro.dag.core.DagValidator;
 import com.wkclz.micro.dag.mapper.DagProcessVersionMapper;
 import com.wkclz.micro.dag.mapper.DagProcessMapper;
@@ -38,6 +39,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -50,6 +52,7 @@ class DagProcessVersionServiceTest {
     private DagEdgeMapper edgeMapper;
     private NodeHandlerRegistry registry;
     private com.wkclz.micro.dag.cache.DagRedisPublisher publisher;
+    private DagProperties properties;
 
     @BeforeEach
     void setUp() {
@@ -76,6 +79,8 @@ class DagProcessVersionServiceTest {
         ReflectionTestUtils.setField(service, "processMapper", processMapper);
         ReflectionTestUtils.setField(service, "publisher", publisher);
         ReflectionTestUtils.setField(service, "mapper", mapper);
+        properties = new DagProperties();
+        ReflectionTestUtils.setField(service, "properties", properties);
     }
 
     private DagProcessVersion version() {
@@ -358,6 +363,72 @@ class DagProcessVersionServiceTest {
         assertEquals(List.of(), def.getEdges());
         assertEquals(null, def.getDagName());
         assertEquals(2, def.getNodes().size());
+    }
+
+    // ---------- load 定义缓存 ----------
+
+    private void stubLoadDefault() {
+        when(mapper.selectOneByEntity(any())).thenReturn(version());
+        when(nodeMapper.selectByEntity(any())).thenReturn(List.of(nodeRow("start", NodeType.START.getCode(), null),
+            nodeRow("end", NodeType.END.getCode(), null)));
+        when(edgeMapper.selectByEntity(any())).thenReturn(List.of());
+        when(processMapper.selectOneByEntity(any())).thenReturn(process());
+    }
+
+    @Test
+    void load_cacheHit_withinTtl() {
+        // TTL 内重复 load 命中缓存：版本/节点/边/主表查询各只执行一次
+        properties.setDefCacheTtlMs(30000);
+        stubLoadDefault();
+
+        service.load("d1", 0);
+        service.load("d1", 0);
+
+        verify(mapper, times(1)).selectOneByEntity(any());
+        verify(nodeMapper, times(1)).selectByEntity(any());
+        verify(edgeMapper, times(1)).selectByEntity(any());
+        verify(processMapper, times(1)).selectOneByEntity(any());
+    }
+
+    @Test
+    void load_cacheEvicted_afterUpdateDraft() {
+        // 保存草稿重建节点/边行后该 dagCode 缓存失效：再次 load 重新回源
+        properties.setDefCacheTtlMs(30000);
+        stubLoadDefault();
+
+        service.load("d1", 0);
+        when(mapper.selectById(1L)).thenReturn(version());
+        when(mapper.updateById(any(DagProcessVersion.class))).thenReturn(1);
+        service.updateDraft(updateReq(1L, "旧名"));
+        service.load("d1", 0);
+
+        verify(mapper, times(2)).selectOneByEntity(any());
+    }
+
+    @Test
+    void load_cacheExpired_reloads() throws InterruptedException {
+        // TTL 过期后惰性失效：重新回源加载
+        properties.setDefCacheTtlMs(20);
+        stubLoadDefault();
+
+        service.load("d1", 0);
+        Thread.sleep(80);
+        service.load("d1", 0);
+
+        verify(mapper, times(2)).selectOneByEntity(any());
+    }
+
+    @Test
+    void load_cacheDisabled_directQuery() {
+        // ttl<=0 关闭缓存：每次 load 直查
+        properties.setDefCacheTtlMs(0);
+        stubLoadDefault();
+
+        service.load("d1", 0);
+        service.load("d1", 0);
+
+        verify(mapper, times(2)).selectOneByEntity(any());
+        verify(nodeMapper, times(2)).selectByEntity(any());
     }
 
     // ---------- createDraft 校验 ----------

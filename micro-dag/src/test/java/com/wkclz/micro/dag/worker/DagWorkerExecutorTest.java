@@ -20,6 +20,7 @@ import org.mockito.InOrder;
 import org.mockito.Mockito;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -297,7 +298,7 @@ class DagWorkerExecutorTest {
 
     @Test
     void submit_runningLogs_flushedPeriodically() throws Exception {
-        // 运行中过程日志由 flusher 按固定间隔批量落库（NODE_LOG，无 detail_json）
+        // 运行中过程日志由 flusher 逐 ctx drain 后合并一次批量落库（NODE_LOG，无 detail_json）
         DagProperties properties = new DagProperties();
         properties.getLog().setFlushIntervalMs(100);
         executor = buildExecutor(properties);
@@ -311,10 +312,15 @@ class DagWorkerExecutorTest {
 
         executor.submit(node(null, 0), instance());
 
-        verify(logService, timeout(VERIFY_TIMEOUT_MS)).log(eq(INSTANCE_CODE), eq(NODE_CODE), eq(1),
-            eq(ExecutionEvent.NODE_LOG), isNull(), contains("step-1"), anyString());
-        verify(logService, timeout(VERIFY_TIMEOUT_MS)).log(eq(INSTANCE_CODE), eq(NODE_CODE), eq(1),
-            eq(ExecutionEvent.NODE_LOG), isNull(), contains("step-2"), anyString());
+        ArgumentCaptor<List<com.wkclz.micro.dag.bean.entity.DagExecutionLog>> batchCap =
+            ArgumentCaptor.forClass((Class) List.class);
+        verify(logService, timeout(VERIFY_TIMEOUT_MS).atLeastOnce()).logBatch(batchCap.capture());
+        String flushed = batchCap.getAllValues().stream()
+            .flatMap(List::stream)
+            .map(e -> e.getLogText() == null ? "" : e.getLogText())
+            .reduce("", (a, b) -> a + b);
+        assertTrue(flushed.contains("step-1"));
+        assertTrue(flushed.contains("step-2"));
         awaitRemoved();
     }
 
@@ -332,6 +338,7 @@ class DagWorkerExecutorTest {
         executor.submit(node(null, 0), instance());
 
         awaitRemoved();
+        Mockito.verify(logService, never()).logBatch(any());
         Mockito.verify(logService, never()).log(anyString(), anyString(), anyInt(),
             eq(ExecutionEvent.NODE_LOG), any(), any(), anyString());
     }
@@ -397,12 +404,11 @@ class DagWorkerExecutorTest {
     @Test
     void submit_flushInsertThrows_flusherSurvives() throws Exception {
         // flusher 落库失败不得停摆：scheduleAtFixedRate 任务抛异常会被永久取消，
-        // 落库异常必须在 flush 内部消化，保证后续运行中日志继续按间隔落库（≥3 次 NODE_LOG 调用）
+        // 批量落库异常必须在 flushAll 内部消化，保证后续运行中日志继续按间隔落库（≥3 次 logBatch 调用）
         DagProperties properties = new DagProperties();
         properties.getLog().setFlushIntervalMs(100);
         executor = buildExecutor(properties);
-        Mockito.doThrow(new RuntimeException("db down")).when(logService).log(
-            anyString(), anyString(), any(), any(), any(), any(), anyString());
+        Mockito.doThrow(new RuntimeException("db down")).when(logService).logBatch(any());
         when(handler.execute(any())).thenAnswer(inv -> {
             NodeContext ctx = inv.getArgument(0);
             ctx.log("l1");
@@ -416,8 +422,7 @@ class DagWorkerExecutorTest {
 
         executor.submit(node(null, 0), instance());
 
-        verify(logService, timeout(VERIFY_TIMEOUT_MS).atLeast(3)).log(eq(INSTANCE_CODE), eq(NODE_CODE), eq(1),
-            eq(ExecutionEvent.NODE_LOG), isNull(), anyString(), anyString());
+        verify(logService, timeout(VERIFY_TIMEOUT_MS).atLeast(3)).logBatch(any());
         awaitRemoved();
     }
 

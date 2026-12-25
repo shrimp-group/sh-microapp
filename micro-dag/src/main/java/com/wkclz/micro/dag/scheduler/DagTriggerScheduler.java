@@ -1,6 +1,7 @@
 package com.wkclz.micro.dag.scheduler;
 
 import com.wkclz.core.exception.ValidationException;
+import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.dto.DagDefModel;
 import com.wkclz.micro.dag.bean.dto.NodeDef;
 import com.wkclz.micro.dag.bean.entity.DagProcessVersion;
@@ -47,15 +48,14 @@ import java.util.concurrent.TimeUnit;
 @ConditionalOnProperty(prefix = "dag", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class DagTriggerScheduler {
 
-    private static final String TRIGGER_TYPE_TIMER = "TIMER";
     private static final DateTimeFormatter FIRE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     @Resource
-    private DagProcessVersionService versionService;
+    private DagProperties properties;
     @Resource
     private DagInstanceService dagInstanceService;
     @Resource
-    private DagProperties properties;
+    private DagProcessVersionService versionService;
     /** RedisLock 由 sh-redis @Component 装配，无 Redis 环境可能缺失，缺失时触发跳过不崩 */
     @Resource
     private ObjectProvider<RedisLock> redisLockProvider;
@@ -194,7 +194,7 @@ public class DagTriggerScheduler {
         }
         for (NodeDef n : def.getNodes()) {
             if (!NodeType.START.getCode().equals(n.getNodeType()) || n.getParams() == null
-                || !TRIGGER_TYPE_TIMER.equals(n.getParams().get("triggerType"))) {
+                || !DagConstants.TRIGGER_TYPE_TIMER.equals(n.getParams().get("triggerType"))) {
                 continue;
             }
             Object cronValue = n.getParams().get("cron");

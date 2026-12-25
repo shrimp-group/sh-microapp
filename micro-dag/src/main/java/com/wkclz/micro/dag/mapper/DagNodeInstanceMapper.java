@@ -33,6 +33,20 @@ public interface DagNodeInstanceMapper extends BaseMapper<DagNodeInstance> {
     /** 批量清空中断标记（重跑前） */
     int clearInterruptFlag(@Param("instanceCode") String instanceCode);
 
+    /** 级联跳过：指定节点批量置 SKIPPED + 跳过原因（SKIP 日志由调用方收集落库） */
+    int cascadeSkipNodes(@Param("instanceCode") String instanceCode, @Param("nodeCodes") List<String> nodeCodes,
+        @Param("skipReason") String skipReason);
+
+    /** 干预重跑批量重置：指定节点重置 PENDING 并清空执行痕迹，interrupt_flag=0，attempt>0 置清理钩子（无状态过滤） */
+    int resetForRerun(@Param("instanceCode") String instanceCode, @Param("nodeCodes") List<String> nodeCodes);
+
+    /** 跳过补救批量重置：指定节点中凭级联原因连锁 SKIPPED 的节点重置 PENDING（不含 interrupt_flag/cleanup_flag） */
+    int resetForRescue(@Param("instanceCode") String instanceCode, @Param("nodeCodes") List<String> nodeCodes,
+        @Param("cascadeReason") String cascadeReason);
+
+    /** 终止中断：实例内 RUNNING 节点批量置位中断标记 */
+    int interruptRunningNodes(@Param("instanceCode") String instanceCode);
+
     /** 按实例查询（deleted 过滤由拦截器处理） */
     List<DagNodeInstance> listByInstanceCode(@Param("instanceCode") String instanceCode);
 }

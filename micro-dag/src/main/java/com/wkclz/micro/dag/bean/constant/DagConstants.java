@@ -8,13 +8,23 @@ public final class DagConstants {
     private DagConstants() {
     }
 
-    // ==================== 边类型（dag_edge.type / EdgeDef.type） ====================
+    // ==================== 级联跳过（skip_reason / DagReadyCalculator.cascadeSkips） ====================
 
-    /** 普通依赖边 */
-    public static final String EDGE_TYPE_NORMAL = "NORMAL";
+    /** 级联跳过统一原因（DagInterventionService.skip 补救时凭此识别可恢复节点） */
+    public static final String CASCADE_SKIP_REASON = "上游分支条件不满足";
 
-    /** 条件分支边（whenExpr 非空） */
-    public static final String EDGE_TYPE_CONDITION = "CONDITION";
+    // ==================== 流程分页聚合状态（ProcessPageResp.status） ====================
+
+    /** 聚合状态：有草稿 */
+    public static final String STATUS_EDITING = "EDITING";
+
+    /** 聚合状态：无草稿有发布版本 */
+    public static final String STATUS_PUBLISHED = "PUBLISHED";
+
+    // ==================== 开始节点触发类型（START 节点 params.triggerType） ====================
+
+    /** 时间驱动触发 */
+    public static final String TRIGGER_TYPE_TIMER = "TIMER";
 
     // ==================== 调度通道（dag.channel：db=仅轮询 / pubsub=仅事件唤醒） ====================
 

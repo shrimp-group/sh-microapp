@@ -9,8 +9,10 @@ class DagConstantsTest {
 
     @Test
     void constants_holdDocumentedValues() {
-        assertEquals("NORMAL", DagConstants.EDGE_TYPE_NORMAL);
-        assertEquals("CONDITION", DagConstants.EDGE_TYPE_CONDITION);
+        assertEquals("上游分支条件不满足", DagConstants.CASCADE_SKIP_REASON);
+        assertEquals("EDITING", DagConstants.STATUS_EDITING);
+        assertEquals("PUBLISHED", DagConstants.STATUS_PUBLISHED);
+        assertEquals("TIMER", DagConstants.TRIGGER_TYPE_TIMER);
         assertEquals("db", DagConstants.CHANNEL_DB);
         assertEquals("pubsub", DagConstants.CHANNEL_PUBSUB);
         assertEquals("upstreams", DagConstants.SNAPSHOT_KEY_UPSTREAMS);

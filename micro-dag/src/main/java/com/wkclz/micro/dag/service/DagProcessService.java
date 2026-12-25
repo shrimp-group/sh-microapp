@@ -2,6 +2,7 @@ package com.wkclz.micro.dag.service;
 
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.exception.ValidationException;
+import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.entity.DagProcess;
 import com.wkclz.micro.dag.bean.entity.DagProcessVersion;
 import com.wkclz.micro.dag.bean.enums.ProcessStatus;
@@ -22,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 import jakarta.annotation.Resource;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 流程域：新建流程 / 分页（含版本状态聚合）
@@ -30,17 +33,12 @@ import java.util.List;
 @Service
 public class DagProcessService extends BaseService<DagProcess, DagProcessMapper> {
 
-    /** 聚合状态：有草稿 */
-    public static final String STATUS_EDITING = "EDITING";
-    /** 聚合状态：无草稿有发布版本 */
-    public static final String STATUS_PUBLISHED = "PUBLISHED";
-
     @Resource
-    private DagProcessVersionService versionService;
+    private RedisIdGenerator idGenerator;
     @Resource
     private DagProcessVersionMapper versionMapper;
     @Resource
-    private RedisIdGenerator idGenerator;
+    private DagProcessVersionService versionService;
 
     /** 新建流程：主表插行 + 创建首发草稿（v1）（节点/边/校验由版本域统一处理） */
     @Transactional
@@ -70,14 +68,12 @@ public class DagProcessService extends BaseService<DagProcess, DagProcessMapper>
         return resp;
     }
 
-    /** 流程分页：主表分页后按 dagCode 聚合版本状态（EDITING/PUBLISHED） */
+    /** 流程分页：主表分页后按 dagCode 聚合版本状态（EDITING/PUBLISHED），版本聚合为单次 IN 批量查询 */
     public PageData<ProcessPageResp> page(DagProcess query) {
         log.info("micro-dag: 流程分页 dagCode={} dagName={}", query.getDagCode(), query.getDagName());
         PageData<DagProcess> page = selectPage(query);
         List<ProcessPageResp> rows = page.getRecords().stream().map(this::toPageResp).toList();
-        for (ProcessPageResp resp : rows) {
-            aggregateVersionStatus(resp);
-        }
+        aggregateVersionStatus(rows);
         return PageData.convert(page, rows);
     }
 
@@ -90,24 +86,30 @@ public class DagProcessService extends BaseService<DagProcess, DagProcessMapper>
         return resp;
     }
 
-    /** 按 dagCode 聚合版本状态：草稿取最大版本号置 EDITING，发布版本取最大版本号置 latest */
-    private void aggregateVersionStatus(ProcessPageResp resp) {
-        DagProcessVersion q = new DagProcessVersion();
-        q.setDagCode(resp.getDagCode());
-        List<DagProcessVersion> versions = versionMapper.selectByEntity(q);
-        DagProcessVersion draft = DagVersionHelper.maxVersionOf(versions, ProcessStatus.DRAFT.name());
-        if (draft != null) {
-            resp.setStatus(STATUS_EDITING);
-            resp.setDraftId(draft.getId());
+    /** 页内 dagCode 单次批量取回版本行后内存聚合：草稿取最大版本号置 EDITING，发布版本取最大版本号置 latest */
+    private void aggregateVersionStatus(List<ProcessPageResp> rows) {
+        if (rows.isEmpty()) {
+            return;
         }
-        DagProcessVersion published = DagVersionHelper.maxVersionOf(versions, ProcessStatus.PUBLISHED.name());
-        if (published != null) {
-            resp.setLatestVersion(published.getDagVersion());
-            resp.setLatestPublishedId(published.getId());
-        }
-        // 无草稿：有发布版本或全新流程（连发布版本也没有）均按已发布展示
-        if (resp.getStatus() == null) {
-            resp.setStatus(STATUS_PUBLISHED);
+        List<String> dagCodes = rows.stream().map(ProcessPageResp::getDagCode).toList();
+        Map<String, List<DagProcessVersion>> versionsByCode = versionMapper.listByDagCodes(dagCodes).stream()
+            .collect(Collectors.groupingBy(DagProcessVersion::getDagCode));
+        for (ProcessPageResp resp : rows) {
+            List<DagProcessVersion> versions = versionsByCode.getOrDefault(resp.getDagCode(), List.of());
+            DagProcessVersion draft = DagVersionHelper.maxVersionOf(versions, ProcessStatus.DRAFT.name());
+            if (draft != null) {
+                resp.setStatus(DagConstants.STATUS_EDITING);
+                resp.setDraftId(draft.getId());
+            }
+            DagProcessVersion published = DagVersionHelper.maxVersionOf(versions, ProcessStatus.PUBLISHED.name());
+            if (published != null) {
+                resp.setLatestVersion(published.getDagVersion());
+                resp.setLatestPublishedId(published.getId());
+            }
+            // 无草稿：有发布版本或全新流程（连发布版本也没有）均按已发布展示
+            if (resp.getStatus() == null) {
+                resp.setStatus(DagConstants.STATUS_PUBLISHED);
+            }
         }
     }
 }

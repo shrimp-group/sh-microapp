@@ -6,6 +6,7 @@ import com.wkclz.micro.dag.api.NodeHandlerRegistry;
 import com.wkclz.micro.dag.api.NodeResult;
 import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.dto.NodeInstanceLeaseDto;
+import com.wkclz.micro.dag.bean.entity.DagExecutionLog;
 import com.wkclz.micro.dag.bean.entity.DagInstance;
 import com.wkclz.micro.dag.bean.entity.DagNodeInstance;
 import com.wkclz.micro.dag.bean.enums.ExecutionEvent;
@@ -27,6 +28,8 @@ import org.springframework.stereotype.Component;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -64,17 +67,17 @@ public class DagWorkerExecutor {
     private final String workerId = RuntimeUtils.workerId();
 
     @Resource
+    private DagEngineService engine;
+    @Resource
+    private DagProperties properties;
+    @Resource
+    private DagRedisPublisher publisher;
+    @Resource
     private NodeHandlerRegistry registry;
     @Resource
     private DagNodeInstanceMapper nodeMapper;
     @Resource
-    private DagEngineService engine;
-    @Resource
     private DagExecutionLogService logService;
-    @Resource
-    private DagRedisPublisher publisher;
-    @Resource
-    private DagProperties properties;
 
     @PostConstruct
     public void init() {
@@ -229,25 +232,36 @@ public class DagWorkerExecutor {
             properties.getLog().getMaxChars());
     }
 
-    /** 定时落库：扫描本机运行中任务的过程日志缓冲，非空即写 NODE_LOG 记录 */
+    /** 定时落库：逐 ctx 原子 drain（缓冲各自独立），非空内容收集为 NODE_LOG 实体后合并一次批量落库 */
     private void flushAll() {
+        List<DagExecutionLog> batch = new ArrayList<>();
         for (NodeContext ctx : reportCtxs.values()) {
-            flush(ctx, false);
+            String content = ctx.drainLog();
+            if (StringUtils.isBlank(content)) {
+                continue;
+            }
+            batch.add(DagExecutionLogService.buildEntity(ctx.getInstanceCode(), ctx.getNodeCode(), ctx.getAttempt(),
+                ExecutionEvent.NODE_LOG, null, content, workerId));
+        }
+        if (batch.isEmpty()) {
+            return;
+        }
+        try {
+            logService.logBatch(batch);
+        } catch (Exception e) {
+            // 落库异常必须在 flush 内消化：flushAll 挂在 scheduleAtFixedRate 上，异常外抛会永久取消 flusher
+            log.error("micro-dag: 过程日志批量落库失败 size={}", batch.size(), e);
         }
     }
 
-    /** 终态兜底落库：drain 剩余缓冲；曾截断时补截断标记，保证截断可感知 */
+    /** 终态兜底落库：drain 剩余缓冲；曾截断时补截断标记，保证截断可感知（保持单条落库语义） */
     private void flushCtx(DagNodeInstance node) {
         NodeContext ctx = reportCtxs.get(runKey(node));
-        if (ctx != null) {
-            flush(ctx, true);
+        if (ctx == null) {
+            return;
         }
-    }
-
-    /** drain 单个上下文日志缓冲并落库（drainLog 原子取走，周期与兜底并发不重不漏）；withMark 仅兜底为 true */
-    private void flush(NodeContext ctx, boolean withMark) {
         String content = ctx.drainLog();
-        if (withMark && ctx.isTruncated()) {
+        if (ctx.isTruncated()) {
             content = StringUtils.isBlank(content) ? TRUNCATED_MARK : content + "\n" + TRUNCATED_MARK;
         }
         if (StringUtils.isBlank(content)) {
@@ -257,7 +271,6 @@ public class DagWorkerExecutor {
             logService.log(ctx.getInstanceCode(), ctx.getNodeCode(), ctx.getAttempt(),
                 ExecutionEvent.NODE_LOG, null, content, workerId);
         } catch (Exception e) {
-            // 落库异常必须在 flush 内消化：flushAll 挂在 scheduleAtFixedRate 上，异常外抛会永久取消 flusher；
             // 终态兜底 flush 若外抛也会吞掉 finally 后续清理
             log.error("micro-dag: 过程日志落库失败 instanceCode={} nodeCode={}", ctx.getInstanceCode(), ctx.getNodeCode(), e);
         }

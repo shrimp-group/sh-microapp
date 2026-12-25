@@ -1,9 +1,9 @@
 package com.wkclz.micro.dag.core;
 
-import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.dto.DagDefModel;
 import com.wkclz.micro.dag.bean.dto.EdgeDef;
 import com.wkclz.micro.dag.bean.dto.NodeDef;
+import com.wkclz.micro.dag.bean.enums.EdgeType;
 import com.wkclz.micro.dag.bean.enums.NodeStatus;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -49,7 +49,7 @@ public class DagReadyCalculator {
                     allUpstreamSatisfied = false;
                     break;
                 }
-                if (DagConstants.EDGE_TYPE_CONDITION.equals(in.getType()) && up == NodeStatus.SUCCESS) {
+                if (EdgeType.CONDITION.getCode().equals(in.getType()) && up == NodeStatus.SUCCESS) {
                     if (!evaluator.evaluate(in.getWhenExpr(), ctx, nodeOutputs)) {
                         conditionsMet = false;
                         break;
@@ -90,7 +90,7 @@ public class DagReadyCalculator {
                     continue; // 上游被跳过 → 该边不满足
                 }
                 if (up != null && up.satisfiesDownstream()) {
-                    if (DagConstants.EDGE_TYPE_CONDITION.equals(in.getType()) && up == NodeStatus.SUCCESS) {
+                    if (EdgeType.CONDITION.getCode().equals(in.getType()) && up == NodeStatus.SUCCESS) {
                         if (evaluator.evaluate(in.getWhenExpr(), ctx, nodeOutputs)) {
                             anySatisfied = true;
                             break;

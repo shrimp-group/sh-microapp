@@ -2,7 +2,6 @@ package com.wkclz.micro.dag.service;
 
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.dag.api.NodeHandlerRegistry;
-import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.dto.DagDefModel;
 import com.wkclz.micro.dag.bean.dto.EdgeDef;
 import com.wkclz.micro.dag.bean.dto.NodeDef;
@@ -10,6 +9,7 @@ import com.wkclz.micro.dag.bean.entity.DagProcess;
 import com.wkclz.micro.dag.bean.entity.DagProcessVersion;
 import com.wkclz.micro.dag.bean.entity.DagEdge;
 import com.wkclz.micro.dag.bean.entity.DagNode;
+import com.wkclz.micro.dag.bean.enums.EdgeType;
 import com.wkclz.micro.dag.bean.enums.NodeType;
 import com.wkclz.micro.dag.bean.enums.ProcessStatus;
 import com.wkclz.micro.dag.bean.req.ProcessVersionCreateReq;
@@ -17,6 +17,7 @@ import com.wkclz.micro.dag.bean.req.ProcessVersionUpdateReq;
 import com.wkclz.micro.dag.bean.resp.ProcessVersionDetailResp;
 import com.wkclz.micro.dag.bean.resp.ProcessVersionResp;
 import com.wkclz.micro.dag.cache.DagRedisPublisher;
+import com.wkclz.micro.dag.config.DagProperties;
 import com.wkclz.micro.dag.core.DagValidator;
 import com.wkclz.micro.dag.helper.DagVersionHelper;
 import com.wkclz.micro.dag.mapper.DagEdgeMapper;
@@ -36,6 +37,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 流程版本域：load（运行时装配共用入口）/ createDraft / updateDraft / publish / detail / versionList
@@ -45,20 +47,73 @@ import java.util.Map;
 public class DagProcessVersionService extends BaseService<DagProcessVersion, DagProcessVersionMapper> {
 
     @Resource
-    private DagValidator validator;
-    @Resource
     private NodeHandlerRegistry registry;
     @Resource
-    private DagNodeMapper nodeMapper;
+    private DagRedisPublisher publisher;
+    @Resource
+    private DagValidator validator;
     @Resource
     private DagEdgeMapper edgeMapper;
     @Resource
-    private DagProcessMapper processMapper;
+    private DagNodeMapper nodeMapper;
     @Resource
-    private DagRedisPublisher publisher;
+    private DagProperties properties;
+    @Resource
+    private DagProcessMapper processMapper;
 
-    /** 按版本查 dag_node/dag_edge 组装 DagDefModel（定义详情/引擎装配共用入口），版本不存在抛 ValidationException */
+    /**
+     * 定义加载缓存（键 dagCode:version，条目含过期时间戳，读时惰性过期）。
+     * DagDefModel 为不可变快照：load 每次新建，无共享写；
+     * dagName 唯一持有于主表，主表改名后 TTL 内缓存可能旧值，由 TTL 兜底。
+     */
+    private final ConcurrentHashMap<String, CachedDef> defCache = new ConcurrentHashMap<>();
+
+    /** 缓存条目：dagCode（失效按流程维度精确匹配）+ 定义快照 + 过期时间戳 */
+    private record CachedDef(String dagCode, DagDefModel def, long expiredAt) {}
+
+    /** 按版本查 dag_node/dag_edge 组装 DagDefModel（定义详情/引擎装配共用入口），版本不存在抛 ValidationException；TTL 内命中进程内缓存 */
     public DagDefModel load(String dagCode, Integer dagVersion) {
+        long ttl = properties.getDefCacheTtlMs();
+        if (ttl <= 0) {
+            return loadFromDb(dagCode, dagVersion);
+        }
+        String key = dagCode + ":" + dagVersion;
+        CachedDef cached = defCache.get(key);
+        if (cached != null && cached.expiredAt() > System.currentTimeMillis()) {
+            return cached.def();
+        }
+        if (cached != null) {
+            defCache.remove(key, cached);
+        }
+        DagDefModel def = loadFromDb(dagCode, dagVersion);
+        defCache.put(key, new CachedDef(dagCode, def, System.currentTimeMillis() + ttl));
+        return def;
+    }
+
+    /** 清除定义缓存：指定 dagCode 全部条目，dagCode 为空清空全部（本机定义变更与 TRIGGER_REFRESH 广播共用失效入口） */
+    public void evictDefCache(String dagCode) {
+        if (properties.getDefCacheTtlMs() <= 0) {
+            return;
+        }
+        if (StringUtils.isBlank(dagCode)) {
+            if (!defCache.isEmpty()) {
+                log.info("micro-dag: 定义缓存全量失效 条数={}", defCache.size());
+                defCache.clear();
+            }
+            return;
+        }
+        int removed = 0;
+        for (Map.Entry<String, CachedDef> entry : defCache.entrySet()) {
+            if (entry.getValue().dagCode().equals(dagCode) && defCache.remove(entry.getKey(), entry.getValue())) {
+                removed++;
+            }
+        }
+        if (removed > 0) {
+            log.info("micro-dag: 定义缓存失效 dagCode={} 条数={}", dagCode, removed);
+        }
+    }
+
+    private DagDefModel loadFromDb(String dagCode, Integer dagVersion) {
         log.info("micro-dag: 加载版本 dagCode={} dagVersion={}", dagCode, dagVersion);
         DagProcessVersion versionQuery = new DagProcessVersion();
         versionQuery.setDagCode(dagCode);
@@ -337,13 +392,15 @@ public class DagProcessVersionService extends BaseService<DagProcessVersion, Dag
             row.setEdgeCode(e.getEdgeCode());
             row.setFromCode(e.getFromCode());
             row.setToCode(e.getToCode());
-            row.setType(e.getType() == null ? DagConstants.EDGE_TYPE_NORMAL : e.getType());
+            row.setType(e.getType() == null ? EdgeType.NORMAL.getCode() : e.getType());
             row.setWhenExpr(e.getWhenExpr());
             edgeRows.add(row);
         }
         if (!edgeRows.isEmpty()) {
             edgeMapper.insertBatch(edgeRows);
         }
+        // 定义行已重建：清除该流程全部版本缓存条目（dagName 随主表同步变化）
+        evictDefCache(entity.getDagCode());
     }
 
     /** 删除指定版本的节点/边行（版本重挂与草稿覆盖共用；收集 id 后 deleteByIds 批量逻辑删除，空列表跳过） */

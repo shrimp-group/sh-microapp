@@ -22,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -98,7 +100,7 @@ class DagProcessServiceTest {
         // BaseService.selectPage 内部调用 selectCountByEntity + selectByEntityWithLimit（mapper 层无 selectPage）
         when(processMapper.selectCountByEntity(any(DagProcess.class))).thenReturn(1L);
         when(processMapper.selectByEntityWithLimit(any(DagProcess.class))).thenReturn(List.of(p));
-        // 版本表：一条 PUBLISHED v2 + 一条 DRAFT v0
+        // 版本表：一条 PUBLISHED v2 + 一条 DRAFT v0（页内 dagCode 单次 IN 批量查询）
         DagProcessVersion pub = new DagProcessVersion();
         pub.setId(11L);
         pub.setDagCode("dag_p1");
@@ -109,7 +111,7 @@ class DagProcessServiceTest {
         draft.setDagCode("dag_p1");
         draft.setDagVersion(0);
         draft.setStatus(ProcessStatus.DRAFT.name());
-        when(versionMapper.selectByEntity(any(DagProcessVersion.class))).thenReturn(List.of(pub, draft));
+        when(versionMapper.listByDagCodes(any())).thenReturn(List.of(pub, draft));
         com.wkclz.core.base.PageData<ProcessPageResp> resp = service.page(new DagProcess());
 
         assertEquals(1, resp.getRecords().size());
@@ -118,6 +120,9 @@ class DagProcessServiceTest {
         assertEquals(12L, row.getDraftId());
         assertEquals(2, row.getLatestVersion());
         assertEquals(11L, row.getLatestPublishedId());
+        // 版本聚合仅 1 次批量查询，不再逐行 selectByEntity（N+1 消除）
+        verify(versionMapper, times(1)).listByDagCodes(any());
+        verify(versionMapper, never()).selectByEntity(any(DagProcessVersion.class));
     }
 
     @Test
@@ -133,12 +138,24 @@ class DagProcessServiceTest {
         pub.setDagCode("dag_p1");
         pub.setDagVersion(2);
         pub.setStatus(ProcessStatus.PUBLISHED.name());
-        when(versionMapper.selectByEntity(any(DagProcessVersion.class))).thenReturn(List.of(pub));
+        when(versionMapper.listByDagCodes(any())).thenReturn(List.of(pub));
 
         com.wkclz.core.base.PageData<ProcessPageResp> resp = service.page(new DagProcess());
 
         assertEquals("PUBLISHED", resp.getRecords().get(0).getStatus());
         assertNull(resp.getRecords().get(0).getDraftId());
         assertEquals(2, resp.getRecords().get(0).getLatestVersion());
+    }
+
+    @Test
+    void pageEmptyRows_skipsVersionQuery() {
+        // 空页：不发起版本聚合查询
+        when(processMapper.selectCountByEntity(any(DagProcess.class))).thenReturn(0L);
+        when(processMapper.selectByEntityWithLimit(any(DagProcess.class))).thenReturn(List.of());
+
+        com.wkclz.core.base.PageData<ProcessPageResp> resp = service.page(new DagProcess());
+
+        assertEquals(0, resp.getRecords().size());
+        verify(versionMapper, never()).listByDagCodes(any());
     }
 }

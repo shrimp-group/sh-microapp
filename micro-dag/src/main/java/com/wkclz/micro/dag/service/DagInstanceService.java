@@ -11,6 +11,7 @@ import com.wkclz.micro.dag.bean.entity.DagExecutionLog;
 import com.wkclz.micro.dag.bean.entity.DagInstance;
 import com.wkclz.micro.dag.bean.entity.DagNodeInstance;
 import com.wkclz.micro.dag.bean.enums.BackoffType;
+import com.wkclz.micro.dag.bean.enums.EdgeType;
 import com.wkclz.micro.dag.bean.enums.ExecutionEvent;
 import com.wkclz.micro.dag.bean.enums.ProcessStatus;
 import com.wkclz.micro.dag.bean.enums.InstanceStatus;
@@ -57,13 +58,13 @@ public class DagInstanceService extends BaseService<DagInstance, DagInstanceMapp
         ExecutionEvent.TIMEOUT.name(), ExecutionEvent.INTERRUPT.name(), ExecutionEvent.LEASE_RECLAIM.name());
 
     @Resource
+    private DagRedisPublisher publisher;
+    @Resource
     private DagProcessVersionService versionService;
     @Resource
     private DagNodeInstanceMapper nodeInstanceMapper;
     @Resource
     private DagExecutionLogService executionLogService;
-    @Resource
-    private DagRedisPublisher publisher;
 
     /**
      * 发起实例：锁定 PUBLISHED 定义 → 生成 instance_code → 创建实例 + 全部节点实例（重试/超时/参数快照）
@@ -122,7 +123,7 @@ public class DagInstanceService extends BaseService<DagInstance, DagInstanceMapp
             Map<String, Object> branches = new HashMap<>();
             if (NodeType.BRANCH.getCode().equals(nd.getNodeType()) && dagDef.getEdges() != null) {
                 dagDef.getEdges().stream()
-                    .filter(e -> nd.getCode().equals(e.getFromCode()) && DagConstants.EDGE_TYPE_CONDITION.equals(e.getType()))
+                    .filter(e -> nd.getCode().equals(e.getFromCode()) && EdgeType.CONDITION.getCode().equals(e.getType()))
                     .forEach(e -> branches.put(e.getToCode(), e.getWhenExpr()));
             }
             // system-timer 定时器节点：收集入边上游编码（NORMAL+CONDITION 入边，fromCode 去重）快照进输入参数，
@@ -131,7 +132,7 @@ public class DagInstanceService extends BaseService<DagInstance, DagInstanceMapp
             if (SystemHandler.TIMER.getCode().equals(nd.getHandler()) && dagDef.getEdges() != null) {
                 upstreams = dagDef.getEdges().stream()
                     .filter(e -> nd.getCode().equals(e.getToCode())
-                        && (DagConstants.EDGE_TYPE_NORMAL.equals(e.getType()) || DagConstants.EDGE_TYPE_CONDITION.equals(e.getType())))
+                        && (EdgeType.NORMAL.getCode().equals(e.getType()) || EdgeType.CONDITION.getCode().equals(e.getType())))
                     .map(EdgeDef::getFromCode)
                     .distinct()
                     .collect(Collectors.toList());

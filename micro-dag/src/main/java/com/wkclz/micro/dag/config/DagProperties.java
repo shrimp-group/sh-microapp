@@ -25,6 +25,9 @@ public class DagProperties {
     /** 调度触发通道：auto=事件唤醒+轮询兜底 / db=仅轮询 / pubsub=仅事件唤醒(不推荐) */
     private String channel = "auto";
 
+    /** 定义加载缓存 TTL ms（load 结果按 dagCode:version 进程内缓存），<=0 关闭缓存 */
+    private long defCacheTtlMs = 30000;
+
     @Data
     public static class Scheduler {
         /** 轮询间隔 ms */

@@ -3,10 +3,23 @@
 <mapper namespace="com.wkclz.micro.dag.mapper.DagInstanceMapper">
 
     <select id="listRunning" resultType="com.wkclz.micro.dag.bean.entity.DagInstance">
-        SELECT id, instance_code, trace_code, dag_code, dag_version, status, context_json, biz_params_json, version
-        FROM dag_instance
-        WHERE status = 'RUNNING' AND deleted = 0
-        ORDER BY id
+        SELECT
+            id,
+            instance_code,
+            trace_code,
+            dag_code,
+            dag_version,
+            status,
+            context_json,
+            biz_params_json,
+            version
+        FROM
+            dag_instance
+        WHERE
+            status = 'RUNNING'
+            AND deleted = 0
+        ORDER BY
+            id
     </select>
 
 </mapper>

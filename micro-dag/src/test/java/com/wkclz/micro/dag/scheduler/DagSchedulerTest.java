@@ -238,8 +238,12 @@ class DagSchedulerTest {
         scheduler.scan();
 
         verify(nodeMapper).reclaimExpiredLease(any());
-        verify(logService).log(eq(INSTANCE_CODE), eq("A"), any(), eq(ExecutionEvent.LEASE_RECLAIM),
-            isNull(), eq("other-worker"));
+        // 回收日志批量落库：单次 logBatch，事件与 worker 与逐条写入一致
+        ArgumentCaptor<List<com.wkclz.micro.dag.bean.entity.DagExecutionLog>> logCap = logBatchCaptor();
+        verify(logService).logBatch(logCap.capture());
+        assertEquals(1, logCap.getValue().size());
+        assertEquals(ExecutionEvent.LEASE_RECLAIM.name(), logCap.getValue().get(0).getEvent());
+        assertEquals("other-worker", logCap.getValue().get(0).getWorker());
         // 回收后 PENDING，本轮不再领取（无运行实例）
         verify(worker, never()).submit(any(), any());
     }
@@ -283,8 +287,11 @@ class DagSchedulerTest {
 
         scheduler.scan();
 
-        verify(logService).log(eq(INSTANCE_CODE), eq("A"), eq(3), eq(ExecutionEvent.FAIL),
-                anyString(), eq("other-worker"));
+        ArgumentCaptor<List<com.wkclz.micro.dag.bean.entity.DagExecutionLog>> logCap = logBatchCaptor();
+        verify(logService).logBatch(logCap.capture());
+        assertEquals(1, logCap.getValue().size());
+        assertEquals(ExecutionEvent.FAIL.name(), logCap.getValue().get(0).getEvent());
+        assertEquals("{\"error\":\"租约过期回收，重试次数已耗尽\"}", logCap.getValue().get(0).getDetailJson());
     }
 
     @Test
@@ -315,6 +322,12 @@ class DagSchedulerTest {
         instance.setDagVersion(1);
         instance.setStatus("RUNNING");
         return instance;
+    }
+
+    /** 批量日志捕获（logBatch 参数为 List，捕获器需 unchecked 转型） */
+    @SuppressWarnings("unchecked")
+    private ArgumentCaptor<List<com.wkclz.micro.dag.bean.entity.DagExecutionLog>> logBatchCaptor() {
+        return ArgumentCaptor.forClass((Class) List.class);
     }
 
     private DagNodeInstance node(String nodeCode, Long timeoutMs) {

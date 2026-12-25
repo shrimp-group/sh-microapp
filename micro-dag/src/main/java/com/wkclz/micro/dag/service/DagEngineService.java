@@ -1,7 +1,9 @@
 package com.wkclz.micro.dag.service;
 
 import com.wkclz.core.exception.ValidationException;
+import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.dto.DagDefModel;
+import com.wkclz.micro.dag.bean.entity.DagExecutionLog;
 import com.wkclz.micro.dag.bean.entity.DagInstance;
 import com.wkclz.micro.dag.bean.entity.DagNodeInstance;
 import com.wkclz.micro.dag.bean.enums.BackoffType;
@@ -21,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,21 +39,18 @@ public class DagEngineService extends BaseService<DagNodeInstance, DagNodeInstan
 
     private static final int MAX_ERROR_LEN = 1000;
 
-    /** 级联跳过统一原因（DagInterventionService.skip 补救时凭此识别可恢复节点） */
-    public static final String CASCADE_SKIP_REASON = "上游分支条件不满足";
-
     @Resource
-    private DagInstanceService instanceService;
-    @Resource
-    private DagProcessVersionService versionService;
+    private DagRedisPublisher publisher;
     @Resource
     private DagExecutionLogService logService;
+    @Resource
+    private DagInstanceService instanceService;
     @Resource
     private DagReadyCalculator readyCalculator;
     @Resource
     private DagRetryCalculator retryCalculator;
     @Resource
-    private DagRedisPublisher publisher;
+    private DagProcessVersionService versionService;
 
     /** 节点成功回调（worker 线程调用）。防重投递：仅 RUNNING 状态落库 */
     @Transactional
@@ -148,15 +148,19 @@ public class DagEngineService extends BaseService<DagNodeInstance, DagNodeInstan
         Map<String, Object> ctx = JsonUtils.parseMap(instance.getContextJson());
 
         Set<String> skips = readyCalculator.cascadeSkips(def, statusMap, ctx, outputs);
+        // 级联跳过：命中节点一次批量更新，SKIP 日志按命中节点收集后批量落库
+        if (!skips.isEmpty()) {
+            mapper.cascadeSkipNodes(instanceCode, new ArrayList<>(skips), DagConstants.CASCADE_SKIP_REASON);
+        }
+        List<DagExecutionLog> skipLogs = new ArrayList<>();
         for (DagNodeInstance n : nodes) {
             if (skips.contains(n.getNodeCode())) {
-                n.setStatus(NodeStatus.SKIPPED.name());
-                n.setSkipReason(CASCADE_SKIP_REASON);
-                updateNode(n);
-                logService.log(n.getInstanceCode(), n.getNodeCode(), n.getAttempt(), ExecutionEvent.SKIP, null, null);
+                skipLogs.add(DagExecutionLogService.buildEntity(n.getInstanceCode(), n.getNodeCode(), n.getAttempt(),
+                    ExecutionEvent.SKIP, null, null, null));
                 statusMap.put(n.getNodeCode(), NodeStatus.SKIPPED);
             }
         }
+        logService.logBatch(skipLogs);
 
         Optional<String> terminal = readyCalculator.instanceTerminalStatus(statusMap);
         if (terminal.isPresent()) {

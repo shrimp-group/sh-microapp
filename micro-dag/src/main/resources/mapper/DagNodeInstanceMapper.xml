@@ -5,73 +5,186 @@
     <!-- CAS 领取：version 乐观锁 + 状态前置校验，双保险防重复执行 -->
     <update id="casClaim">
         UPDATE dag_node_instance
-        SET status = 'RUNNING',
+        SET
+            status = 'RUNNING',
             lease_owner = #{leaseOwner},
             lease_expire_time = #{leaseExpireTime},
             attempt = attempt + 1,
             error_msg = NULL,
             version = version + 1
-        WHERE id = #{id}
-          AND status = 'PENDING'
-          AND deleted = 0
-          AND version = #{version}
+        WHERE
+            id = #{id}
+            AND status = 'PENDING'
+            AND deleted = 0
+            AND version = #{version}
     </update>
 
     <update id="promoteRetrying">
         UPDATE dag_node_instance
-        SET status = 'PENDING', next_retry_time = NULL, version = version + 1
-        WHERE status = 'RETRYING' AND next_retry_time &lt;= #{now} AND deleted = 0
+        SET
+            status = 'PENDING',
+            next_retry_time = NULL,
+            version = version + 1
+        WHERE
+            status = 'RETRYING'
+            AND next_retry_time &lt;= #{now}
+            AND deleted = 0
     </update>
 
     <!-- 故障转移：attempt > max_retry（重试次数耗尽）置 FAILED，否则重置 PENDING 重派 -->
     <update id="reclaimExpiredLease">
         UPDATE dag_node_instance
-        SET status = CASE WHEN attempt &gt; IFNULL(max_retry, 0) THEN 'FAILED' ELSE 'PENDING' END,
+        SET
+            status = CASE WHEN attempt &gt; IFNULL(max_retry, 0) THEN 'FAILED' ELSE 'PENDING' END,
             error_msg = CASE WHEN attempt &gt; IFNULL(max_retry, 0) THEN '租约过期回收，重试次数已耗尽' ELSE NULL END,
             lease_owner = NULL,
             lease_expire_time = NULL,
             version = version + 1
-        WHERE status = 'RUNNING' AND lease_expire_time &lt; #{now} AND deleted = 0
+        WHERE
+            status = 'RUNNING'
+            AND lease_expire_time &lt; #{now}
+            AND deleted = 0
     </update>
 
     <update id="renewLease">
         UPDATE dag_node_instance
-        SET lease_expire_time = #{leaseExpireTime}
-        WHERE id = #{id}
-          AND lease_owner = #{leaseOwner}
-          AND status = 'RUNNING'
-          AND deleted = 0
+        SET
+            lease_expire_time = #{leaseExpireTime}
+        WHERE
+            id = #{id}
+            AND lease_owner = #{leaseOwner}
+            AND status = 'RUNNING'
+            AND deleted = 0
     </update>
 
     <update id="backfillTraceCode">
         UPDATE dag_instance
-        SET trace_code = #{traceCode}
-        WHERE instance_code = #{instanceCode}
-          AND (trace_code IS NULL OR trace_code = '')
-          AND deleted = 0
+        SET
+            trace_code = #{traceCode}
+        WHERE
+            instance_code = #{instanceCode}
+            AND (trace_code IS NULL OR trace_code = '')
+            AND deleted = 0
     </update>
 
     <update id="clearInterruptFlag">
         UPDATE dag_node_instance
-        SET interrupt_flag = 0
-        WHERE instance_code = #{instanceCode} AND deleted = 0
+        SET
+            interrupt_flag = 0
+        WHERE
+            instance_code = #{instanceCode}
+            AND deleted = 0
+    </update>
+
+    <update id="cascadeSkipNodes">
+        UPDATE dag_node_instance
+        SET
+            status = 'SKIPPED',
+            skip_reason = #{skipReason},
+            version = version + 1
+        WHERE
+            instance_code = #{instanceCode}
+            AND node_code IN (<foreach collection="nodeCodes" item="nodeCode" separator=",">#{nodeCode}</foreach>)
+            AND deleted = 0
+    </update>
+
+    <update id="resetForRerun">
+        UPDATE dag_node_instance
+        SET
+            status = 'PENDING',
+            error_msg = NULL,
+            output_json = NULL,
+            next_retry_time = NULL,
+            skip_reason = NULL,
+            stop_reason = NULL,
+            interrupt_flag = 0,
+            cleanup_flag = CASE WHEN IFNULL(attempt, 0) &gt; 0 THEN 1 ELSE 0 END,
+            version = version + 1
+        WHERE
+            instance_code = #{instanceCode}
+            AND node_code IN (<foreach collection="nodeCodes" item="nodeCode" separator=",">#{nodeCode}</foreach>)
+            AND deleted = 0
+    </update>
+
+    <update id="resetForRescue">
+        UPDATE dag_node_instance
+        SET
+            status = 'PENDING',
+            error_msg = NULL,
+            output_json = NULL,
+            next_retry_time = NULL,
+            skip_reason = NULL,
+            stop_reason = NULL,
+            version = version + 1
+        WHERE
+            instance_code = #{instanceCode}
+            AND node_code IN (<foreach collection="nodeCodes" item="nodeCode" separator=",">#{nodeCode}</foreach>)
+            AND status = 'SKIPPED'
+            AND skip_reason = #{cascadeReason}
+            AND deleted = 0
+    </update>
+
+    <update id="interruptRunningNodes">
+        UPDATE dag_node_instance
+        SET
+            interrupt_flag = 1,
+            version = version + 1
+        WHERE
+            instance_code = #{instanceCode}
+            AND status = 'RUNNING'
+            AND deleted = 0
     </update>
 
     <select id="listExpiredLease" resultType="com.wkclz.micro.dag.bean.entity.DagNodeInstance">
-        SELECT id, instance_code, node_code, status, attempt, max_retry, lease_owner
-        FROM dag_node_instance
-        WHERE status = 'RUNNING' AND lease_expire_time &lt; #{now} AND deleted = 0
+        SELECT
+            id,
+            instance_code,
+            node_code,
+            status,
+            attempt,
+            max_retry,
+            lease_owner
+        FROM
+            dag_node_instance
+        WHERE
+            status = 'RUNNING'
+            AND lease_expire_time &lt; #{now}
+            AND deleted = 0
     </select>
 
     <select id="listByInstanceCode" resultType="com.wkclz.micro.dag.bean.entity.DagNodeInstance">
-        SELECT id, instance_code, node_code, node_name, status, attempt, handler,
-               max_retry, interval_sec, backoff, timeout_ms,
-               input_params_json, output_json, lease_owner, lease_expire_time,
-               interrupt_flag, cleanup_flag, error_msg, next_retry_time,
-               skip_reason, stop_reason, sort, remark, version
-        FROM dag_node_instance
-        WHERE instance_code = #{instanceCode} AND deleted = 0
-        ORDER BY id
+        SELECT
+            id,
+            instance_code,
+            node_code,
+            node_name,
+            status,
+            attempt,
+            handler,
+            max_retry,
+            interval_sec,
+            backoff,
+            timeout_ms,
+            input_params_json,
+            output_json,
+            lease_owner,
+            lease_expire_time,
+            interrupt_flag,
+            cleanup_flag,
+            error_msg,
+            next_retry_time,
+            skip_reason,
+            stop_reason,
+            sort,
+            remark,
+            version
+        FROM
+            dag_node_instance
+        WHERE
+            instance_code = #{instanceCode}
+            AND deleted = 0
+        ORDER BY
+            id
     </select>
 
 </mapper>

@@ -1,6 +1,7 @@
 package com.wkclz.micro.dag.service;
 
 import com.wkclz.core.exception.ValidationException;
+import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.entity.DagNodeInstance;
 import com.wkclz.micro.dag.bean.entity.DagInstance;
 import com.wkclz.micro.dag.bean.enums.ExecutionEvent;
@@ -256,6 +257,8 @@ class DagEngineServiceTest {
             Mockito.eq(ExecutionEvent.SUCCESS), Mockito.isNull(), Mockito.any());
         Mockito.verify(instanceService).updateById(any());
         Mockito.verify(publisher).wakeUp();
+        // 无级联跳过（skips 为空）：批量跳过方法不被调用
+        Mockito.verify(nodeMapper, Mockito.never()).cascadeSkipNodes(any(), any(), any());
     }
 
     @Test
@@ -334,12 +337,21 @@ class DagEngineServiceTest {
 
         engine.advance(INSTANCE_CODE);
 
-        ArgumentCaptor<DagNodeInstance> cap = ArgumentCaptor.forClass(DagNodeInstance.class);
-        Mockito.verify(nodeMapper).updateById(cap.capture());
-        assertEquals("SKIPPED", cap.getValue().getStatus());
-        assertEquals(DagEngineService.CASCADE_SKIP_REASON, cap.getValue().getSkipReason());
-        Mockito.verify(logService).log(Mockito.eq(INSTANCE_CODE), Mockito.eq("c"), Mockito.eq(1),
-            Mockito.eq(ExecutionEvent.SKIP), Mockito.isNull(), Mockito.isNull());
+        // 级联跳过批量更新：单次 cascadeSkipNodes，命中节点编码 c，原因常量
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> codesCap = ArgumentCaptor.forClass((Class) List.class);
+        Mockito.verify(nodeMapper).cascadeSkipNodes(Mockito.eq(INSTANCE_CODE), codesCap.capture(),
+            Mockito.eq(DagConstants.CASCADE_SKIP_REASON));
+        assertEquals(List.of("c"), codesCap.getValue());
+        Mockito.verify(nodeMapper, Mockito.never()).updateById(any());
+        // SKIP 日志批量落库：单次 logBatch，节点编码与事件与逐条写入一致
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<com.wkclz.micro.dag.bean.entity.DagExecutionLog>> logCaptor =
+            ArgumentCaptor.forClass((Class) List.class);
+        Mockito.verify(logService, Mockito.times(1)).logBatch(logCaptor.capture());
+        assertEquals(1, logCaptor.getValue().size());
+        assertEquals("c", logCaptor.getValue().get(0).getNodeCode());
+        assertEquals(ExecutionEvent.SKIP.name(), logCaptor.getValue().get(0).getEvent());
         // 无失败在途：实例未终态，仅唤醒调度
         Mockito.verify(instanceService, Mockito.never()).updateById(any());
         Mockito.verify(publisher).wakeUp();

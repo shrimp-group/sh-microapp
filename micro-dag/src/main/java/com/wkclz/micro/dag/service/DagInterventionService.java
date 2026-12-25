@@ -1,8 +1,10 @@
 package com.wkclz.micro.dag.service;
 
 import com.wkclz.core.exception.ValidationException;
+import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.dto.DagDefModel;
 import com.wkclz.micro.dag.bean.dto.EdgeDef;
+import com.wkclz.micro.dag.bean.entity.DagExecutionLog;
 import com.wkclz.micro.dag.bean.entity.DagInstance;
 import com.wkclz.micro.dag.bean.entity.DagNodeInstance;
 import com.wkclz.micro.dag.bean.enums.ExecutionEvent;
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
@@ -37,15 +40,15 @@ import java.util.Set;
 public class DagInterventionService extends BaseService<DagNodeInstance, DagNodeInstanceMapper> {
 
     @Resource
-    private DagInstanceService instanceService;
-    @Resource
-    private DagProcessVersionService versionService;
-    @Resource
     private DagEngineService engine;
+    @Resource
+    private DagRedisPublisher publisher;
     @Resource
     private DagExecutionLogService logService;
     @Resource
-    private DagRedisPublisher publisher;
+    private DagInstanceService instanceService;
+    @Resource
+    private DagProcessVersionService versionService;
 
     @PostConstruct
     public void init() {
@@ -150,15 +153,21 @@ public class DagInterventionService extends BaseService<DagNodeInstance, DagNode
         DagDefModel def = versionService.load(instance.getDagCode(), instance.getDagVersion());
         Set<String> downstream = downstreamClosure(def, req.getNodeCode());
         List<DagNodeInstance> nodes = mapper.listByInstanceCode(instanceCode);
+        // 闭包内命中节点一次批量重置（无状态过滤，与逐条行为一致），RESET 日志按命中节点收集后批量落库
+        List<String> rerunCodes = new ArrayList<>();
+        List<DagExecutionLog> resetLogs = new ArrayList<>();
         for (DagNodeInstance n : nodes) {
             if (!downstream.contains(n.getNodeCode())) {
                 continue;
             }
-            n.setInterruptFlag(0);
-            n.setCleanupFlag(hasHistory(n) ? 1 : 0);
-            doReset(n, false);
-            logService.log(n.getInstanceCode(), n.getNodeCode(), n.getAttempt(), ExecutionEvent.RESET, null, null);
+            rerunCodes.add(n.getNodeCode());
+            resetLogs.add(DagExecutionLogService.buildEntity(n.getInstanceCode(), n.getNodeCode(), n.getAttempt(),
+                ExecutionEvent.RESET, null, null, null));
         }
+        if (!rerunCodes.isEmpty()) {
+            mapper.resetForRerun(instanceCode, rerunCodes);
+        }
+        logService.logBatch(resetLogs);
         instance.setStatus(InstanceStatus.RUNNING.name());
         instanceService.updateById(instance);
         publisher.wakeUp();
@@ -180,10 +189,11 @@ public class DagInterventionService extends BaseService<DagNodeInstance, DagNode
         instance.setStatus(InstanceStatus.TERMINATED.name());
         instanceService.updateById(instance);
         if (wasRunning) {
-            for (DagNodeInstance n : mapper.listByInstanceCode(instanceCode)) {
+            // RUNNING 节点一次批量置位中断标记，逐个广播中断（循环内仅 Redis 发布，无 DB 操作）
+            List<DagNodeInstance> nodes = mapper.listByInstanceCode(instanceCode);
+            mapper.interruptRunningNodes(instanceCode);
+            for (DagNodeInstance n : nodes) {
                 if (NodeStatus.RUNNING.name().equals(n.getStatus())) {
-                    n.setInterruptFlag(1);
-                    mapper.updateById(n);
                     publisher.publishInterrupt(n.getInstanceCode(), n.getNodeCode());
                 }
             }
@@ -252,15 +262,20 @@ public class DagInterventionService extends BaseService<DagNodeInstance, DagNode
         }
         DagDefModel def = versionService.load(instance.getDagCode(), instance.getDagVersion());
         Set<String> downstream = downstreamClosure(def, nodeCode);
-        int rescued = 0;
+        // 命中的级联 SKIPPED 节点一次批量重置，恢复数取批量更新影响行数；RESET 日志收集后批量落库
+        List<String> rescueCodes = new ArrayList<>();
+        List<DagExecutionLog> resetLogs = new ArrayList<>();
         for (DagNodeInstance n : mapper.listByInstanceCode(instanceCode)) {
             if (downstream.contains(n.getNodeCode()) && NodeStatus.SKIPPED.name().equals(n.getStatus())
-                && DagEngineService.CASCADE_SKIP_REASON.equals(n.getSkipReason())) {
-                doReset(n, false);
-                logService.log(n.getInstanceCode(), n.getNodeCode(), n.getAttempt(), ExecutionEvent.RESET, null, null);
-                rescued++;
+                && DagConstants.CASCADE_SKIP_REASON.equals(n.getSkipReason())) {
+                rescueCodes.add(n.getNodeCode());
+                resetLogs.add(DagExecutionLogService.buildEntity(n.getInstanceCode(), n.getNodeCode(), n.getAttempt(),
+                    ExecutionEvent.RESET, null, null, null));
             }
         }
+        int rescued = rescueCodes.isEmpty() ? 0
+            : mapper.resetForRescue(instanceCode, rescueCodes, DagConstants.CASCADE_SKIP_REASON);
+        logService.logBatch(resetLogs);
         if (rescued > 0) {
             log.info("micro-dag: 跳过补救恢复下游节点数={} instanceCode={}", rescued, instanceCode);
         }

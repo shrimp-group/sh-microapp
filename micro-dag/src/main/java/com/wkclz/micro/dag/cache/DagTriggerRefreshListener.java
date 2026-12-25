@@ -1,8 +1,10 @@
 package com.wkclz.micro.dag.cache;
 
+import com.wkclz.micro.dag.bean.constant.DagChannel;
 import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.config.DagProperties;
 import com.wkclz.micro.dag.scheduler.DagTriggerScheduler;
+import com.wkclz.micro.dag.service.DagProcessVersionService;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -22,11 +24,13 @@ import org.springframework.stereotype.Component;
 public class DagTriggerRefreshListener implements MessageListener {
 
     @Resource
+    private DagProperties properties;
+    @Resource
+    private DagProcessVersionService versionService;
+    @Resource
     private DagTriggerScheduler triggerScheduler;
     @Resource
     private RedisMessageListenerContainer redisMessageListenerContainer;
-    @Resource
-    private DagProperties properties;
 
     @PostConstruct
     public void init() {
@@ -42,6 +46,8 @@ public class DagTriggerRefreshListener implements MessageListener {
     public void onMessage(Message message, byte[] pattern) {
         String dagCode = message == null || message.getBody() == null ? "" : new String(message.getBody());
         log.info("micro-dag: 收到触发刷新广播 dagCode={}", dagCode);
+        // 广播同步失效本机定义缓存（空 dagCode 全量重建场景清空全部）
+        versionService.evictDefCache(dagCode);
         triggerScheduler.refresh(dagCode);
     }
 }

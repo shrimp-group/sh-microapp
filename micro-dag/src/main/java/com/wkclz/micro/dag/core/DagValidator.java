@@ -1,11 +1,11 @@
 package com.wkclz.micro.dag.core;
 
 import com.wkclz.micro.dag.api.NodeHandlerRegistry;
-import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.dto.DagDefModel;
 import com.wkclz.micro.dag.bean.dto.EdgeDef;
 import com.wkclz.micro.dag.bean.dto.NodeDef;
 import com.wkclz.micro.dag.bean.dto.NodeParamDef;
+import com.wkclz.micro.dag.bean.enums.EdgeType;
 import com.wkclz.micro.dag.bean.enums.NodeType;
 import com.wkclz.micro.dag.bean.enums.SystemHandler;
 import com.wkclz.micro.dag.utils.TimeUtils;
@@ -79,7 +79,7 @@ public class DagValidator {
                 errors.add("边存在悬空依赖：" + e.getFromCode() + " -> " + e.getToCode());
                 continue;
             }
-            if (DagConstants.EDGE_TYPE_CONDITION.equals(e.getType())
+            if (EdgeType.CONDITION.getCode().equals(e.getType())
                 && (e.getWhenExpr() == null || e.getWhenExpr().isBlank())) {
                 errors.add("条件边缺少 whenExpr 表达式：" + e.getFromCode() + " -> " + e.getToCode());
             }
@@ -217,7 +217,7 @@ public class DagValidator {
     /** 分支出边校验：存在非条件出边返回 true */
     private boolean hasNonConditionOutEdge(List<EdgeDef> outs) {
         for (EdgeDef e : outs) {
-            if (!DagConstants.EDGE_TYPE_CONDITION.equals(e.getType())) {
+            if (!EdgeType.CONDITION.getCode().equals(e.getType())) {
                 return true;
             }
         }

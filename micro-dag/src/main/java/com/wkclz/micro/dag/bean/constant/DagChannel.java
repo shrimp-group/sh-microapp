@@ -1,4 +1,4 @@
-package com.wkclz.micro.dag.cache;
+package com.wkclz.micro.dag.bean.constant;
 
 /**
  * Redis Pub/Sub 频道常量（仅加速通道，DB 为事实源）

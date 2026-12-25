@@ -1,5 +1,6 @@
 package com.wkclz.micro.dag.cache;
 
+import com.wkclz.micro.dag.bean.constant.DagChannel;
 import com.wkclz.micro.dag.helper.DagKeys;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;

@@ -1,5 +1,6 @@
 package com.wkclz.micro.dag.cache;
 
+import com.wkclz.micro.dag.bean.constant.DagChannel;
 import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.config.DagProperties;
 import com.wkclz.micro.dag.scheduler.DagScheduler;
@@ -24,9 +25,9 @@ public class DagWakeupListener implements MessageListener {
     @Resource
     private DagScheduler scheduler;
     @Resource
-    private RedisMessageListenerContainer redisMessageListenerContainer;
-    @Resource
     private DagProperties properties;
+    @Resource
+    private RedisMessageListenerContainer redisMessageListenerContainer;
 
     @PostConstruct
     public void init() {

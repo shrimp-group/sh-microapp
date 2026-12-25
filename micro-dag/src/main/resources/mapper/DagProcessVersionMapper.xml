@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.wkclz.micro.dag.mapper.DagProcessVersionMapper">
+
+    <!-- 流程分页聚合：按页内 dagCode 批量取回版本行，内存按 dagCode 分组聚合状态 -->
+    <select id="listByDagCodes" resultType="com.wkclz.micro.dag.bean.entity.DagProcessVersion">
+        SELECT
+            id,
+            dag_code,
+            dag_version,
+            status,
+            create_time
+        FROM
+            dag_process_version
+        WHERE
+            deleted = 0
+            AND dag_code IN (<foreach collection="dagCodes" item="code" separator=",">#{code}</foreach>)
+    </select>
+
 </mapper>

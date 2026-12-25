@@ -25,9 +25,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class DagNodeInstanceRest {
 
     @Resource
-    private DagNodeInstanceService nodeInstanceService;
-    @Resource
     private DagInterventionService interventionService;
+    @Resource
+    private DagNodeInstanceService nodeInstanceService;
 
     @Operation(summary = "查询节点详情")
     @GetMapping(Route.NODE_DETAIL)

@@ -1,6 +1,7 @@
 package com.wkclz.micro.dag.service;
 
 import com.wkclz.core.exception.ValidationException;
+import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.dto.DagDefModel;
 import com.wkclz.micro.dag.bean.dto.EdgeDef;
 import com.wkclz.micro.dag.bean.entity.DagInstance;
@@ -132,9 +133,16 @@ class DagInterventionServiceTest {
 
         service.skip(req(null));
 
-        assertEquals("PENDING", cascaded.getStatus());
-        assertEquals(null, cascaded.getSkipReason());
+        // 跳过补救批量重置：单次 resetForRescue，命中节点编码 down1，级联原因
+        ArgumentCaptor<List<String>> codesCap = stringListCaptor();
+        verify(mapper).resetForRescue(eq(INSTANCE_CODE), codesCap.capture(), eq(DagConstants.CASCADE_SKIP_REASON));
+        assertEquals(List.of("down1"), codesCap.getValue());
         assertEquals("RUNNING", failedInstance.getStatus());
+        // 补救日志批量落库：单次 logBatch 记 1 条 RESET
+        ArgumentCaptor<List<com.wkclz.micro.dag.bean.entity.DagExecutionLog>> logCap = logBatchCaptor();
+        verify(logService, times(1)).logBatch(logCap.capture());
+        assertEquals(1, logCap.getValue().size());
+        assertEquals(ExecutionEvent.RESET.name(), logCap.getValue().get(0).getEvent());
         verify(engine).advance(INSTANCE_CODE);
     }
 
@@ -156,6 +164,11 @@ class DagInterventionServiceTest {
 
         assertEquals("SKIPPED", manual.getStatus());
         assertEquals("RUNNING", failedInstance.getStatus());
+        // 下游均为人工跳过（无级联节点）：补救批量方法不被调用，RESET 日志收集为空列表，logBatch 空列表跳过（不落库）
+        verify(mapper, never()).resetForRescue(any(), any(), any());
+        ArgumentCaptor<List<com.wkclz.micro.dag.bean.entity.DagExecutionLog>> logCap = logBatchCaptor();
+        verify(logService, times(1)).logBatch(logCap.capture());
+        assertTrue(logCap.getValue().isEmpty());
     }
 
     @Test
@@ -281,13 +294,15 @@ class DagInterventionServiceTest {
 
         service.rerunFrom(rerunFromReq(null));
 
-        ArgumentCaptor<DagNodeInstance> captor = ArgumentCaptor.forClass(DagNodeInstance.class);
-        verify(mapper, times(3)).updateById(captor.capture());
-        for (DagNodeInstance n : captor.getAllValues()) {
-            assertEquals("PENDING", n.getStatus());
-            assertEquals(1, n.getCleanupFlag());
-        }
+        // 闭包内 A/B/C 一次批量重置（无状态过滤），D 不受影响
+        ArgumentCaptor<List<String>> codesCap = stringListCaptor();
+        verify(mapper).resetForRerun(eq(INSTANCE_CODE), codesCap.capture());
+        assertEquals(List.of("A", "B", "C"), codesCap.getValue());
         assertEquals("SUCCESS", d.getStatus());
+        // 下游 reset 日志批量落库：单次 logBatch 记 3 条 RESET
+        ArgumentCaptor<List<com.wkclz.micro.dag.bean.entity.DagExecutionLog>> logCap = logBatchCaptor();
+        verify(logService, times(1)).logBatch(logCap.capture());
+        assertEquals(3, logCap.getValue().size());
         verify(instanceService).updateById(any());
         verify(publisher).wakeUp();
     }
@@ -305,6 +320,8 @@ class DagInterventionServiceTest {
         assertEquals("{\"k\":\"v\"}", instance.getBizParamsJson());
         assertEquals("{\"k\":\"v\"}", instance.getContextJson());
         assertEquals("RUNNING", instance.getStatus());
+        // 下游闭包内无节点：批量重置方法不被调用
+        verify(mapper, never()).resetForRerun(any(), any());
         verify(instanceService).updateById(instance);
         verify(publisher).wakeUp();
     }
@@ -337,7 +354,8 @@ class DagInterventionServiceTest {
         service.terminate(INSTANCE_CODE);
 
         verify(instanceService).updateById(any());
-        assertEquals(1, running.getInterruptFlag());
+        // RUNNING 节点一次批量置位中断标记，仅 RUNNING 节点广播
+        verify(mapper).interruptRunningNodes(INSTANCE_CODE);
         verify(publisher).publishInterrupt(INSTANCE_CODE, "A");
         verify(publisher, never()).publishInterrupt(INSTANCE_CODE, "B");
     }
@@ -349,6 +367,8 @@ class DagInterventionServiceTest {
         service.terminate(INSTANCE_CODE);
 
         verify(instanceService).updateById(any());
+        // 非 RUNNING 实例：批量中断方法不被调用
+        verify(mapper, never()).interruptRunningNodes(any());
         verify(publisher, never()).publishInterrupt(any(), any());
     }
 
@@ -459,5 +479,17 @@ class DagInterventionServiceTest {
         edge.setEdgeCode(from + "->" + to);
         edge.setToCode(to);
         return edge;
+    }
+
+    /** 批量日志捕获（logBatch 参数为 List，捕获器需 unchecked 转型） */
+    @SuppressWarnings("unchecked")
+    private ArgumentCaptor<List<com.wkclz.micro.dag.bean.entity.DagExecutionLog>> logBatchCaptor() {
+        return ArgumentCaptor.forClass((Class) List.class);
+    }
+
+    /** 批量方法 nodeCodes 参数捕获（List&lt;String&gt;，捕获器需 unchecked 转型） */
+    @SuppressWarnings("unchecked")
+    private ArgumentCaptor<List<String>> stringListCaptor() {
+        return ArgumentCaptor.forClass((Class) List.class);
     }
 }

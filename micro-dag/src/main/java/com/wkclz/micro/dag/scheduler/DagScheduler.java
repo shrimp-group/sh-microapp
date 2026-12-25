@@ -4,6 +4,7 @@ import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.dto.DagDefModel;
 import com.wkclz.micro.dag.bean.dto.NodeInstanceLeaseDto;
 import com.wkclz.micro.dag.bean.dto.NodeDef;
+import com.wkclz.micro.dag.bean.entity.DagExecutionLog;
 import com.wkclz.micro.dag.bean.entity.DagInstance;
 import com.wkclz.micro.dag.bean.entity.DagNodeInstance;
 import com.wkclz.micro.dag.bean.enums.ExecutionEvent;
@@ -29,6 +30,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,21 +48,21 @@ public class DagScheduler {
     private final String workerId = RuntimeUtils.workerId();
 
     @Resource
-    private DagInstanceMapper instanceMapper;
+    private DagWorkerExecutor worker;
+    @Resource
+    private DagProperties properties;
+    @Resource
+    private DagEngineService engineService;
     @Resource
     private DagNodeInstanceMapper nodeMapper;
     @Resource
-    private DagProcessVersionService versionService;
+    private DagInstanceMapper instanceMapper;
     @Resource
     private DagExecutionLogService logService;
     @Resource
     private DagReadyCalculator readyCalculator;
     @Resource
-    private DagWorkerExecutor worker;
-    @Resource
-    private DagEngineService engineService;
-    @Resource
-    private DagProperties properties;
+    private DagProcessVersionService versionService;
 
     @PostConstruct
     public void init() {
@@ -107,18 +109,21 @@ public class DagScheduler {
             return;
         }
         int count = nodeMapper.reclaimExpiredLease(now);
+        // 回收日志收集后批量落库（节点状态回收由 reclaimExpiredLease 单条 SQL 完成）
+        List<DagExecutionLog> reclaimLogs = new ArrayList<>();
         for (DagNodeInstance node : expired) {
             // 与 reclaimExpiredLease 的 CASE 同规则：attempt > max_retry 视为重试耗尽，节点已置 FAILED
             boolean exhausted = (node.getAttempt() == null ? 0 : node.getAttempt())
                 > (node.getMaxRetry() == null ? 0 : node.getMaxRetry());
             if (exhausted) {
-                logService.log(node.getInstanceCode(), node.getNodeCode(), node.getAttempt(),
-                    ExecutionEvent.FAIL, JsonUtils.toJson(Map.of("error", "租约过期回收，重试次数已耗尽")), node.getLeaseOwner());
+                reclaimLogs.add(DagExecutionLogService.buildEntity(node.getInstanceCode(), node.getNodeCode(), node.getAttempt(),
+                    ExecutionEvent.FAIL, JsonUtils.toJson(Map.of("error", "租约过期回收，重试次数已耗尽")), null, node.getLeaseOwner()));
             } else {
-                logService.log(node.getInstanceCode(), node.getNodeCode(), node.getAttempt(),
-                    ExecutionEvent.LEASE_RECLAIM, null, node.getLeaseOwner());
+                reclaimLogs.add(DagExecutionLogService.buildEntity(node.getInstanceCode(), node.getNodeCode(), node.getAttempt(),
+                    ExecutionEvent.LEASE_RECLAIM, null, null, node.getLeaseOwner()));
             }
         }
+        logService.logBatch(reclaimLogs);
         log.info("micro-dag: 租约回收 {} 个节点", count);
     }
 

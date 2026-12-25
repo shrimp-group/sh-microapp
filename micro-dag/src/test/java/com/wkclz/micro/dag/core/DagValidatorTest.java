@@ -4,11 +4,11 @@ import com.wkclz.micro.dag.api.NodeContext;
 import com.wkclz.micro.dag.api.NodeHandler;
 import com.wkclz.micro.dag.api.NodeHandlerRegistry;
 import com.wkclz.micro.dag.api.NodeResult;
-import com.wkclz.micro.dag.bean.constant.DagConstants;
 import com.wkclz.micro.dag.bean.dto.DagDefModel;
 import com.wkclz.micro.dag.bean.dto.EdgeDef;
 import com.wkclz.micro.dag.bean.dto.NodeDef;
 import com.wkclz.micro.dag.bean.dto.NodeParamDef;
+import com.wkclz.micro.dag.bean.enums.EdgeType;
 import com.wkclz.micro.dag.bean.enums.NodeType;
 import com.wkclz.micro.dag.bean.enums.SystemHandler;
 import com.wkclz.micro.dag.handler.system.SystemStartHandler;
@@ -56,7 +56,7 @@ class DagValidatorTest {
 
     private EdgeDef conditionEdge(String fromCode, String toCode) {
         EdgeDef e = edge(fromCode, toCode);
-        e.setType(DagConstants.EDGE_TYPE_CONDITION);
+        e.setType(EdgeType.CONDITION.getCode());
         e.setWhenExpr("${ctx.k} == 'v'");
         return e;
     }
@@ -242,7 +242,7 @@ class DagValidatorTest {
         def.setNodes(List.of(specialNode("start", NodeType.START.getCode()), node("a"), node("b"),
             specialNode("end", NodeType.END.getCode())));
         EdgeDef e = edge("a", "b");
-        e.setType(DagConstants.EDGE_TYPE_CONDITION);
+        e.setType(EdgeType.CONDITION.getCode());
         def.setEdges(List.of(edge("start", "a"), e, edge("b", "end")));
         List<String> errors = validator.validate(def, registry("h-a", "h-b"));
         assertEquals(1, errors.size());
