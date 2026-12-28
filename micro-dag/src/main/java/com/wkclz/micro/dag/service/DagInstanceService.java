@@ -185,21 +185,18 @@ public class DagInstanceService extends BaseService<DagInstance, DagInstanceMapp
         }
     }
 
-    /** 实例分页（instanceCode/traceCode/status/dagCode 等值过滤） */
+    /** 实例分页（instanceCode/traceCode/status/dagCode 等值 + createTimeBegin/createTimeEnd 创建时间范围过滤） */
     public PageData<InstanceResp> page(InstancePageReq req) {
         log.info("micro-dag: 实例分页 instanceCode={} traceCode={} status={} current={} size={}",
                 req.getInstanceCode(), req.getTraceCode(), req.getStatus(), req.getCurrent(), req.getSize());
-        DagInstance query = new DagInstance();
-        query.setInstanceCode(req.getInstanceCode());
-        query.setTraceCode(req.getTraceCode());
-        query.setStatus(req.getStatus());
-        query.setDagCode(req.getDagCode());
-        // 分页参数在 Req 上承载，需复制到查询实体（selectPage 依赖实体的 current/size）
-        query.setCurrent(req.getCurrent());
-        query.setSize(req.getSize());
-        PageData<DagInstance> page = selectPage(query);
-        List<InstanceResp> list = page.getRecords().stream().map(this::toResp).toList();
-        return PageData.convert(page, list);
+        // 条件分页两段式（对齐 selectPage 内部实现：init → count → limit 查询 → 回填 total）
+        req.init();
+        long total = mapper.selectCountByCondition(req);
+        List<DagInstance> records = total == 0 ? new ArrayList<>() : mapper.selectByConditionWithLimit(req);
+        req.setCount(total);
+        req.setTotal(total);
+        List<InstanceResp> list = records.stream().map(this::toResp).toList();
+        return PageData.fromEntity(req, list);
     }
 
     /** 实例详情 + DAG 节点状态视图（设计器画布/监控共用数据结构） */

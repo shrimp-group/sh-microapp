@@ -15,6 +15,7 @@ import com.wkclz.micro.dag.bean.req.NodeInterveneReq;
 import com.wkclz.micro.dag.bean.req.ProcessCreateReq;
 import com.wkclz.micro.dag.bean.req.ProcessVersionCreateReq;
 import com.wkclz.micro.dag.bean.req.ProcessVersionUpdateReq;
+import com.wkclz.micro.dag.bean.resp.DashboardResp;
 import com.wkclz.micro.dag.bean.resp.ExpressionPreviewResp;
 import com.wkclz.micro.dag.bean.resp.HandlerInfoResp;
 import com.wkclz.micro.dag.bean.resp.InstanceDagViewResp;
@@ -30,6 +31,7 @@ import com.wkclz.micro.dag.service.DagInterventionService;
 import com.wkclz.micro.dag.service.DagNodeInstanceService;
 import com.wkclz.micro.dag.service.DagProcessService;
 import com.wkclz.micro.dag.service.DagProcessVersionService;
+import com.wkclz.micro.dag.service.DagStatsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -56,6 +58,7 @@ class DagRestsTest {
     private DagInstanceService instanceService;
     private DagNodeInstanceService nodeInstanceService;
     private DagInterventionService interventionService;
+    private DagStatsService statsService;
 
     @BeforeEach
     void setUp() {
@@ -64,6 +67,7 @@ class DagRestsTest {
         instanceService = mock(DagInstanceService.class);
         nodeInstanceService = mock(DagNodeInstanceService.class);
         interventionService = mock(DagInterventionService.class);
+        statsService = mock(DagStatsService.class);
     }
 
     // ---------- 流程管理 ----------
@@ -163,6 +167,18 @@ class DagRestsTest {
         verify(interventionService).terminate("INS-1");
         rest.rerunFrom(new com.wkclz.micro.dag.bean.req.InstanceRerunFromReq());
         verify(interventionService).rerunFrom(any());
+    }
+
+    // ---------- 统计 ----------
+
+    @Test
+    void statsRest_delegatesToService() {
+        DagStatsRest rest = new DagStatsRest();
+        ReflectionTestUtils.setField(rest, "service", statsService);
+        DashboardResp dashboard = new DashboardResp();
+        when(statsService.dashboard()).thenReturn(dashboard);
+
+        assertEquals(dashboard, rest.dashboard().getData());
     }
 
     // ---------- 元能力 ----------

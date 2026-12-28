@@ -133,10 +133,12 @@ GraalJS 依赖为 optional，classpath 缺失时 `demo-script-exec` 自动跳过
 ## API 一览（前缀 /micro-dag，详见 rest/Route.java）
 
 流程 page/create · 版本 create/update/publish/detail/list · handler/list · expression/preview ·
-实例 launch/page/detail/terminate/rerun-from（body 可选 instanceParamsJson，非空时同步 bizParamsJson 与 contextJson） · 节点 detail/interrupt/params/skip/reset/rerun（body 可选 inputParamsJson，非空时重设节点参数）
+实例 launch/page/detail/terminate/rerun-from（body 可选 instanceParamsJson，非空时同步 bizParamsJson 与 contextJson；page 支持 instanceCode/traceCode/status/dagCode 等值 + createTimeBegin/createTimeEnd 创建时间范围过滤，含头含尾：begin ≥、end ≤） · 节点 detail/interrupt/params/skip/reset/rerun（body 可选 inputParamsJson，非空时重设节点参数） ·
+stats/dashboard（概览统计：流程数/历史执行总数/今日发起/今日成功/今日失败/运行中 + 近 7 天趋势（无数据日补 0）+ 最近 10 条实例，4 条常数条 SQL 无循环 DB）
 
 ## 前端（独立工程 sh-dag-ui，appCode=dag）
 
+- Dashboard：业务编排概览首页（stats/dashboard 数据驱动）——统计卡片行（流程数/历史执行/今日发起/今日成功/今日失败/运行中，卡片可点击带过滤跳转实例列表）、近 7 天趋势轻量条形图、最近 10 条执行实例表（行点击进实例详情）
 - DagProcessList：流程分页列表（一条流程一条记录，聚合状态 EDITING/PUBLISHED 与最新版本列，
   操作仅设计+历史版本），设计动作经全屏弹窗内嵌设计器；无草稿时以最新已发布版本为底稿打开，
   发布按钮收归设计器 footer（关闭弹窗刷新列表）；footer 保存/发布/关闭按钮带 loading 与互斥禁用防双击（保存与发布进行中关闭按钮禁用），后端另有乐观锁占位兜底
@@ -144,7 +146,7 @@ GraalJS 依赖为 optional，classpath 缺失时 `demo-script-exec` 自动跳过
 
 > 版本号语义：首发草稿即 v1，后续草稿 = 最后已发布版本 + 1，发布仅翻转状态并重挂节点/边行（兼容存量 v0 草稿发布时自动升为正确版本号），全程无 0 版本。
 - DagDesigner：纯设计器（左信息栏[编码/必填名称] / 左 handler 面板 / 中画布[自动布局悬浮] / 右属性面板），保存/发布/关闭为全局按钮固定右下角
-- DagInstanceList：实例分页列表（查询/发起/详情/终止），状态中文展示，不做定时刷新（关闭详情弹窗后刷新），详情动作经全屏弹窗内嵌详情组件
+- DagInstanceList：实例分页列表（查询[含创建时间范围]/发起/详情/终止），状态中文展示，不做定时刷新（关闭详情弹窗后刷新），详情动作经全屏弹窗内嵌详情组件；支持 route.query 预填 status/时间范围（dashboard 卡片跳转带过滤）
 - DagGraph：X6 画布封装——节点左右端口磁吸连线（仅 out→in）、mousedown 即选中、
   拖动坐标实时回写 def、拖入与连线均为增量操作（不做全量 render，避免坐标回跳重排）、
   readonly 模式节点本体保持类型配色，执行状态经右上角标圆点（状态色）+ 第二行中文状态文字呈现，

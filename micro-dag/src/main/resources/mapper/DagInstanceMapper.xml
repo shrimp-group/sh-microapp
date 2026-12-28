@@ -22,4 +22,107 @@
             id
     </select>
 
+    <!-- 概览统计：一条 SQL 条件聚合（今日口径 create_time 落自然日；runningCount 全量 RUNNING 不限日期） -->
+    <select id="selectStatsOverview" resultType="com.wkclz.micro.dag.bean.resp.DashboardResp">
+        SELECT
+            COUNT(*) AS instanceTotal,
+            COALESCE(SUM(CASE WHEN create_time &gt;= CURDATE() THEN 1 ELSE 0 END), 0) AS todayLaunched,
+            COALESCE(SUM(CASE WHEN status = 'SUCCESS' AND create_time &gt;= CURDATE() AND create_time &lt; CURDATE() + INTERVAL 1 DAY THEN 1 ELSE 0 END), 0) AS todaySuccess,
+            COALESCE(SUM(CASE WHEN status = 'FAILED' AND create_time &gt;= CURDATE() AND create_time &lt; CURDATE() + INTERVAL 1 DAY THEN 1 ELSE 0 END), 0) AS todayFailed,
+            COALESCE(SUM(CASE WHEN status = 'RUNNING' THEN 1 ELSE 0 END), 0) AS runningCount
+        FROM
+            dag_instance
+        WHERE
+            deleted = 0
+    </select>
+
+    <!-- 近 7 天每日趋势（含今天），无数据日由服务层补 0 -->
+    <select id="selectTrend" resultType="com.wkclz.micro.dag.bean.resp.TrendItemResp">
+        SELECT
+            DATE_FORMAT(create_time, '%Y-%m-%d') AS date,
+            COUNT(*) AS launched,
+            COALESCE(SUM(CASE WHEN status = 'SUCCESS' THEN 1 ELSE 0 END), 0) AS success,
+            COALESCE(SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END), 0) AS failed
+        FROM
+            dag_instance
+        WHERE
+            deleted = 0
+            AND create_time &gt;= CURDATE() - INTERVAL 6 DAY
+        GROUP BY
+            DATE_FORMAT(create_time, '%Y-%m-%d')
+        ORDER BY
+            date
+    </select>
+
+    <!-- 最近 10 条执行实例，JOIN dag_process 回填流程名称 -->
+    <select id="selectRecent" resultType="com.wkclz.micro.dag.bean.resp.RecentInstanceResp">
+        SELECT
+            i.instance_code,
+            i.trace_code,
+            i.dag_code,
+            p.dag_name,
+            i.dag_version,
+            i.status,
+            i.create_time
+        FROM
+            dag_instance i
+            INNER JOIN dag_process p ON p.dag_code = i.dag_code AND p.deleted = 0
+        WHERE
+            i.deleted = 0
+        ORDER BY
+            i.id DESC
+        LIMIT
+            10
+    </select>
+
+    <!-- 条件分页统计：等值过滤 + 创建时间范围 -->
+    <select id="selectCountByCondition" parameterType="com.wkclz.micro.dag.bean.req.InstancePageReq" resultType="java.lang.Long">
+        SELECT
+            COUNT(*)
+        FROM
+            dag_instance
+        WHERE
+            deleted = 0
+            <if test="instanceCode != null">AND instance_code = #{instanceCode}</if>
+            <if test="traceCode != null">AND trace_code = #{traceCode}</if>
+            <if test="status != null">AND status = #{status}</if>
+            <if test="dagCode != null">AND dag_code = #{dagCode}</if>
+            <if test="createTimeBegin != null">AND create_time &gt;= #{createTimeBegin}</if>
+            <if test="createTimeEnd != null">AND create_time &lt;= #{createTimeEnd}</if>
+    </select>
+
+    <!-- 条件分页查询：等值过滤 + 创建时间范围，LIMIT 分页（对齐 selectByEntityWithLimit 两段式） -->
+    <select id="selectByConditionWithLimit" parameterType="com.wkclz.micro.dag.bean.req.InstancePageReq" resultType="com.wkclz.micro.dag.bean.entity.DagInstance">
+        SELECT
+            id,
+            instance_code,
+            trace_code,
+            dag_code,
+            dag_version,
+            status,
+            context_json,
+            biz_params_json,
+            sort,
+            create_time,
+            create_by,
+            update_time,
+            update_by,
+            remark,
+            version
+        FROM
+            dag_instance
+        WHERE
+            deleted = 0
+            <if test="instanceCode != null">AND instance_code = #{instanceCode}</if>
+            <if test="traceCode != null">AND trace_code = #{traceCode}</if>
+            <if test="status != null">AND status = #{status}</if>
+            <if test="dagCode != null">AND dag_code = #{dagCode}</if>
+            <if test="createTimeBegin != null">AND create_time &gt;= #{createTimeBegin}</if>
+            <if test="createTimeEnd != null">AND create_time &lt;= #{createTimeEnd}</if>
+        ORDER BY
+            id DESC
+        LIMIT
+            #{offset}, #{size}
+    </select>
+
 </mapper>

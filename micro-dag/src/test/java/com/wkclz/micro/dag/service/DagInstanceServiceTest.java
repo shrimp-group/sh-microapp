@@ -21,7 +21,6 @@ import com.wkclz.micro.dag.mapper.DagNodeInstanceMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.mockito.Mockito;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -35,7 +34,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -301,22 +299,53 @@ class DagInstanceServiceTest {
 
     @Test
     void page_mapsToResp() {
-        DagInstanceService spyService = Mockito.spy(service);
+        when(mapper.selectCountByCondition(any())).thenReturn(1L);
         DagInstance inst = new DagInstance();
         inst.setInstanceCode("INST001");
         inst.setDagCode("d1");
         inst.setDagVersion(3);
         inst.setStatus("RUNNING");
-        doReturn(PageData.of(List.of(inst), 1L, 1L, 10L)).when(spyService).selectPage(any());
+        when(mapper.selectByConditionWithLimit(any())).thenReturn(List.of(inst));
 
         InstancePageReq req = new InstancePageReq();
         req.setStatus("RUNNING");
-        PageData<InstanceResp> result = spyService.page(req);
+        PageData<InstanceResp> result = service.page(req);
 
         assertEquals(1, result.getRecords().size());
         assertEquals("INST001", result.getRecords().get(0).getInstanceCode());
         assertEquals("d1", result.getRecords().get(0).getDagCode());
         assertEquals(1L, result.getTotal());
+    }
+
+    @Test
+    void page_empty_skipsLimitQuery() {
+        when(mapper.selectCountByCondition(any())).thenReturn(0L);
+
+        PageData<InstanceResp> result = service.page(new InstancePageReq());
+
+        assertTrue(result.getRecords().isEmpty());
+        assertEquals(0L, result.getTotal());
+        verify(mapper, never()).selectByConditionWithLimit(any());
+    }
+
+    @Test
+    void page_timeRangeFilterPassedThrough() {
+        when(mapper.selectCountByCondition(any())).thenReturn(0L);
+        InstancePageReq req = new InstancePageReq();
+        req.setStatus("FAILED");
+        req.setCreateTimeBegin("2026-12-26 00:00:00");
+        req.setCreateTimeEnd("2026-12-27 00:00:00");
+
+        service.page(req);
+
+        ArgumentCaptor<InstancePageReq> captor = ArgumentCaptor.forClass(InstancePageReq.class);
+        verify(mapper).selectCountByCondition(captor.capture());
+        assertEquals("FAILED", captor.getValue().getStatus());
+        assertEquals("2026-12-26 00:00:00", captor.getValue().getCreateTimeBegin());
+        assertEquals("2026-12-27 00:00:00", captor.getValue().getCreateTimeEnd());
+        // init 已计算分页偏移量，limit 查询可直接使用
+        assertEquals(0L, captor.getValue().getOffset());
+        assertEquals(10L, captor.getValue().getSize());
     }
 
     @Test

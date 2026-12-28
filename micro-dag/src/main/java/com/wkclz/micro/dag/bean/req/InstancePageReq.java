@@ -24,4 +24,10 @@ public class InstancePageReq extends BaseEntity {
 
     @Schema(description = "流程编码过滤")
     private String dagCode;
+
+    @Schema(description = "创建时间起过滤（含头，begin >=，格式 yyyy-MM-dd HH:mm:ss，前端负责转换）")
+    private String createTimeBegin;
+
+    @Schema(description = "创建时间止过滤（含尾，end <=，格式 yyyy-MM-dd HH:mm:ss，前端负责转换）")
+    private String createTimeEnd;
 }

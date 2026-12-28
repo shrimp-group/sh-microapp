@@ -32,6 +32,9 @@ public interface Route {
     String INSTANCE_TERMINATE = "/instance/terminate";
     String INSTANCE_RERUN_FROM = "/instance/rerun-from";
 
+    // 统计
+    String STATS_DASHBOARD = "/stats/dashboard";
+
     // 节点
     String NODE_DETAIL = "/node/detail";
     String NODE_INTERRUPT = "/node/interrupt";
