@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Tag(name = "1.管理端-流程管理", description = "流程管理接口（主表 + 版本表，草稿=最大已占用版本号+1）")
@@ -38,6 +39,9 @@ import java.util.concurrent.TimeUnit;
 @RequestMapping(Route.PREFIX)
 @Validated
 public class ProcessRest {
+
+    /** 流程编码格式：字母开头，仅字母/数字/下划线/中划线，1~64 位（编码同时作为 BPMN process id） */
+    private static final Pattern PROCESS_CODE_PATTERN = Pattern.compile("^[a-zA-Z][a-zA-Z0-9_-]{0,63}$");
 
     @Resource
     private RedisIdGenerator redisIdGenerator;
@@ -86,8 +90,8 @@ public class ProcessRest {
     @PostMapping(Route.ADMIN_PROCESS_CREATE)
     @Transactional(rollbackFor = Exception.class)
     public R<ProcessUploadResp> create(@Valid @RequestBody ProcessUploadReq req) {
-        log.info("创建流程: processName={}", req.getProcessName());
-        String processCode = redisIdGenerator.generateIdWithPrefix(FlowableConstants.PROCESS_CODE_PREFIX);
+        log.info("创建流程: processName={}, processCode={}", req.getProcessName(), req.getProcessCode());
+        String processCode = resolveProcessCode(req);
         // 保存时归一化 process id/name 为流程表设置，入库与节点解析均基于归一化后 XML
         String xmlContent = processService.normalizeProcess(req.getXmlContent(), processCode, req.getProcessName());
         FlowableProcess process = new FlowableProcess();
@@ -113,6 +117,26 @@ public class ProcessRest {
         resp.setProcessCode(processCode);
         resp.setProcessVersion(version.getProcessVersion());
         return R.ok(resp);
+    }
+
+    /** 解析流程编码：指定编码校验格式与唯一性后采用；空白走自动生成 */
+    private String resolveProcessCode(ProcessUploadReq req) {
+        String specified = req.getProcessCode();
+        if (specified == null || specified.isBlank()) {
+            log.info("未指定流程编码，自动生成");
+            return redisIdGenerator.generateIdWithPrefix(FlowableConstants.PROCESS_CODE_PREFIX);
+        }
+        String code = specified.trim();
+        if (!PROCESS_CODE_PATTERN.matcher(code).matches()) {
+            log.warn("指定流程编码格式非法: processCode={}", code);
+            throw ValidationException.of("流程编码格式非法：须字母开头，仅支持字母/数字/下划线/中划线，长度 1~64");
+        }
+        if (processService.selectByProcessCode(code) != null) {
+            log.warn("指定流程编码已存在: processCode={}", code);
+            throw ValidationException.of("流程编码已存在: " + code);
+        }
+        log.info("采用指定流程编码: processCode={}", code);
+        return code;
     }
 
     @Operation(summary = "4.流程-保存", description = "名称/分类更新主表（version 乐观锁）；XML/表单保存草稿（无草稿时从最新已发布版本继承配置创建）")

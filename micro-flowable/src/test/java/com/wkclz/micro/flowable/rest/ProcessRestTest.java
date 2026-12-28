@@ -41,6 +41,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -55,7 +56,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * 流程管理 REST 单元测试（mock Service/Client，BPMN 归一化走真实服务逻辑）
- * 覆盖：分页/详情（版本解析与节点回填/分类缺省）、创建（主表+草稿版本行+节点同步）、
+ * 覆盖：分页/详情（版本解析与节点回填/分类缺省）、创建（主表+草稿版本行+节点同步，指定编码采用/已存在/格式非法/空白自动生成）、
  * 保存（主表乐观锁/草稿更新/仅名称回写/乐观锁冲突/无草稿从已发布继承/无 XML 异常）、删除级联、
  * 部署（状态翻转+回写/锁占用拒绝/回写冲突）、版本删除（本地置 DISABLED）、版本历史
  */
@@ -218,6 +219,82 @@ class ProcessRestTest {
         verify(versionService).insert(argThat(v -> Integer.valueOf(1).equals(v.getProcessVersion())
                 && "DRAFT".equals(v.getStatus())));
         verify(nodeConfigService).syncFromXml("flow_1", 1, XML);
+    }
+
+    @Test
+    void createShouldUseSpecifiedProcessCodeWhenValidAndAbsent() {
+        when(processService.selectByProcessCode("expense_approve")).thenReturn(null);
+        when(processService.normalizeProcess(any(), eq("expense_approve"), eq("新流程"))).thenReturn(XML);
+        doAnswer(inv -> {
+            FlowableProcess arg = inv.getArgument(0);
+            arg.setId(1L);
+            return 1;
+        }).when(processService).insert(any(FlowableProcess.class));
+        ProcessUploadReq req = new ProcessUploadReq();
+        req.setProcessName("新流程");
+        req.setCategory("CAT_1");
+        req.setXmlContent(XML);
+        req.setProcessCode("expense_approve");
+
+        R<ProcessUploadResp> result = rest.create(req);
+
+        assertEquals("expense_approve", result.getData().getProcessCode());
+        org.mockito.ArgumentCaptor<FlowableProcess> captor = org.mockito.ArgumentCaptor.forClass(FlowableProcess.class);
+        verify(processService).insert(captor.capture());
+        assertEquals("expense_approve", captor.getValue().getProcessCode());
+        // 指定编码时不走自动生成
+        verify(redisIdGenerator, never()).generateIdWithPrefix(anyString());
+    }
+
+    @Test
+    void createShouldThrowWhenSpecifiedProcessCodeExists() {
+        when(processService.selectByProcessCode("expense_approve")).thenReturn(process());
+        ProcessUploadReq req = new ProcessUploadReq();
+        req.setProcessName("新流程");
+        req.setCategory("CAT_1");
+        req.setXmlContent(XML);
+        req.setProcessCode("expense_approve");
+
+        ValidationException ex = assertThrows(ValidationException.class, () -> rest.create(req));
+        assertTrue(ex.getMessage().contains("流程编码已存在"));
+        verify(processService, never()).insert(any(FlowableProcess.class));
+    }
+
+    @Test
+    void createShouldThrowWhenSpecifiedProcessCodeInvalidFormat() {
+        ProcessUploadReq req = new ProcessUploadReq();
+        req.setProcessName("新流程");
+        req.setCategory("CAT_1");
+        req.setXmlContent(XML);
+        req.setProcessCode("1abc");
+
+        ValidationException ex = assertThrows(ValidationException.class, () -> rest.create(req));
+        assertTrue(ex.getMessage().contains("流程编码格式非法"));
+        // 格式校验前置，不触发唯一性查询与入库
+        verify(processService, never()).selectByProcessCode(anyString());
+        verify(processService, never()).insert(any(FlowableProcess.class));
+    }
+
+    @Test
+    void createShouldAutoGenerateWhenProcessCodeBlank() {
+        when(redisIdGenerator.generateIdWithPrefix(FlowableConstants.PROCESS_CODE_PREFIX)).thenReturn("flow_9");
+        when(processService.normalizeProcess(any(), eq("flow_9"), eq("新流程"))).thenReturn(XML);
+        doAnswer(inv -> {
+            FlowableProcess arg = inv.getArgument(0);
+            arg.setId(2L);
+            return 1;
+        }).when(processService).insert(any(FlowableProcess.class));
+        ProcessUploadReq req = new ProcessUploadReq();
+        req.setProcessName("新流程");
+        req.setCategory("CAT_1");
+        req.setXmlContent(XML);
+        req.setProcessCode("  ");
+
+        R<ProcessUploadResp> result = rest.create(req);
+
+        assertEquals("flow_9", result.getData().getProcessCode());
+        verify(versionService).insert(argThat(v -> "flow_9".equals(v.getProcessCode())
+                && Integer.valueOf(1).equals(v.getProcessVersion())));
     }
 
     @Test

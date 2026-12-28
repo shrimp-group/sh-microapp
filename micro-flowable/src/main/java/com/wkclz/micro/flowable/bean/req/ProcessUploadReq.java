@@ -10,6 +10,8 @@ public class ProcessUploadReq {
     @NotBlank(message = "流程名称不能为空")
     @Schema(description = "流程名称")
     private String processName;
+    @Schema(description = "流程编码（不填自动生成）")
+    private String processCode;
     @NotBlank(message = "流程分类不能为空")
     @Schema(description = "流程分类（分类编码）")
     private String category;
