@@ -60,7 +60,8 @@ public class FlowableCallbackConfigService extends BaseService<FlowableCallbackC
     }
 
     /**
-     * 修改配置（version 乐观锁）：全字段更新，nodeKey/callbackSecret 传空可清空；
+     * 修改配置（version 乐观锁）：全字段更新，nodeKey 传空可清空（节点级改回流程级）；
+     * 签名密钥协议（分页 SQL 掩码回显 6 个 *）：null/空串=用户有意清空、含 *=不变更（掩码原样提交）、明文=覆盖；
      * eventType 缺省 ALL、enabled 缺省保持原值、sort 不参与编辑保持原值
      */
     public FlowableCallbackConfig update(CallbackConfigUpdateReq req) {
@@ -77,7 +78,14 @@ public class FlowableCallbackConfigService extends BaseService<FlowableCallbackC
         update.setNodeKey(req.getNodeKey());
         update.setEventType(req.getEventType());
         update.setCallbackUrl(req.getCallbackUrl());
-        update.setCallbackSecret(req.getCallbackSecret());
+        String secret = req.getCallbackSecret();
+        if (secret == null || secret.isBlank()) {
+            update.setCallbackSecret("");
+        } else if (secret.contains("*")) {
+            update.setCallbackSecret(existing.getCallbackSecret());
+        } else {
+            update.setCallbackSecret(secret.trim());
+        }
         update.setEnabled(req.getEnabled());
         update.setRemark(req.getRemark());
         update.setSort(existing.getSort());

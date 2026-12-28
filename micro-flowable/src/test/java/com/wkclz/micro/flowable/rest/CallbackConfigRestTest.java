@@ -19,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
@@ -42,6 +43,7 @@ class CallbackConfigRestTest {
         FlowableCallbackConfig config = new FlowableCallbackConfig();
         config.setProcessCode("flow_1");
         config.setCallbackUrl("https://biz.example.com/api");
+        config.setCallbackSecret("******");
         config.setEnabled(1);
         when(callbackConfigService.getPage(any(FlowableCallbackConfig.class)))
                 .thenReturn(PageData.of(List.of(config), 1L));
@@ -54,6 +56,8 @@ class CallbackConfigRestTest {
         assertEquals("flow_1", row.getProcessCode());
         assertEquals("https://biz.example.com/api", row.getCallbackUrl());
         assertEquals(1, row.getEnabled());
+        // 分页 SQL 掩码，Resp 原样透传 6 个 *
+        assertEquals("******", row.getCallbackSecret());
         verify(callbackConfigService).getPage(argThat(q -> "flow_1".equals(q.getProcessCode())));
     }
 
@@ -86,6 +90,7 @@ class CallbackConfigRestTest {
         R<CallbackConfigResp> result = rest.update(req);
 
         assertEquals("https://biz.example.com/api", result.getData().getCallbackUrl());
+        assertNull(result.getData().getCallbackSecret());
     }
 
     @Test

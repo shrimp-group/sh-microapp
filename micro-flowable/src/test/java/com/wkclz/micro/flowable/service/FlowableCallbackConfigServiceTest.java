@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.same;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -190,6 +191,7 @@ class FlowableCallbackConfigServiceTest {
         existing.setSort(5);
         existing.setEnabled(0);
         existing.setVersion(3);
+        existing.setCallbackSecret("old-secret");
         FlowableCallbackConfig updated = new FlowableCallbackConfig();
         updated.setId(1L);
         updated.setVersion(4);
@@ -210,6 +212,43 @@ class FlowableCallbackConfigServiceTest {
         assertEquals(CallbackEventType.ALL.name(), update.getEventType());
         assertEquals("https://biz.example.com/api/callback", update.getCallbackUrl());
         assertNull(update.getNodeKey());
+        // 密钥 null=用户有意清空
+        assertEquals("", update.getCallbackSecret());
+    }
+
+    @Test
+    void updateShouldKeepMaskedSecretAndReplaceOnPlaintext() {
+        FlowableCallbackConfig existing = new FlowableCallbackConfig();
+        existing.setId(1L);
+        existing.setCallbackSecret("old-secret");
+        FlowableCallbackConfig updated = new FlowableCallbackConfig();
+        updated.setId(1L);
+        when(mapper.selectById(1L)).thenReturn(existing, existing, existing, existing, updated);
+        doReturn(1).when(mapper).updateById(any(FlowableCallbackConfig.class));
+
+        // 含 *（掩码回显原样提交/放宽包含 *）=不变更
+        CallbackConfigUpdateReq maskedReq = updateReq();
+        maskedReq.setCallbackSecret("******");
+        CallbackConfigUpdateReq maskInValueReq = updateReq();
+        maskInValueReq.setCallbackSecret("s3*cret");
+        // 空串=清空
+        CallbackConfigUpdateReq clearReq = updateReq();
+        clearReq.setCallbackSecret("");
+        // 明文=覆盖（trim）
+        CallbackConfigUpdateReq replaceReq = updateReq();
+        replaceReq.setCallbackSecret("  new-secret  ");
+        service.update(maskedReq);
+        service.update(maskInValueReq);
+        service.update(clearReq);
+        service.update(replaceReq);
+
+        ArgumentCaptor<FlowableCallbackConfig> captor = ArgumentCaptor.forClass(FlowableCallbackConfig.class);
+        verify(mapper, times(4)).updateById(captor.capture());
+        List<FlowableCallbackConfig> updates = captor.getAllValues();
+        assertEquals("old-secret", updates.get(0).getCallbackSecret());
+        assertEquals("old-secret", updates.get(1).getCallbackSecret());
+        assertEquals("", updates.get(2).getCallbackSecret());
+        assertEquals("new-secret", updates.get(3).getCallbackSecret());
     }
 
     @Test

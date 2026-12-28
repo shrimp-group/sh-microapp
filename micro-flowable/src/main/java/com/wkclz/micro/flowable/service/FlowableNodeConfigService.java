@@ -76,8 +76,10 @@ public class FlowableNodeConfigService extends BaseService<FlowableNodeConfig, F
             if (old == null) {
                 parsed.setProcessCode(processCode);
                 parsed.setProcessVersion(processVersion);
-                // insertBatch 空值也显式插入，NOT NULL 列 sort 需给定默认值
+                // insertBatch 空值也显式插入，NOT NULL 列 sort/empty_assignee_strategy/allow_self_select 需给定默认值
                 parsed.setSort(0);
+                parsed.setEmptyAssigneeStrategy(FlowableConstants.EMPTY_ASSIGNEE_STRATEGY_SKIP);
+                parsed.setAllowSelfSelect(0);
                 inserts.add(parsed);
                 continue;
             }

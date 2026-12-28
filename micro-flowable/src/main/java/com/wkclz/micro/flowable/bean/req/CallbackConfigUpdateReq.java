@@ -21,7 +21,7 @@ public class CallbackConfigUpdateReq {
     private String eventType;
     @Schema(description = "业务方 REST 接口地址（必填，http/https）", requiredMode = Schema.RequiredMode.REQUIRED)
     private String callbackUrl;
-    @Schema(description = "签名密钥，可空；非空则回调带签名头")
+    @Schema(description = "签名密钥：null/空串=清空、含*=不变更（回显掩码原样提交）、明文=覆盖")
     private String callbackSecret;
     @Schema(description = "启用开关：1=启用/0=停用")
     private Integer enabled;

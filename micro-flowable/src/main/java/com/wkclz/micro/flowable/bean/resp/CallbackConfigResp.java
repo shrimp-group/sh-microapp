@@ -17,7 +17,7 @@ public class CallbackConfigResp extends EntityResp {
     private String eventType;
     @Schema(description = "业务方 REST 接口地址")
     private String callbackUrl;
-    @Schema(description = "签名密钥")
+    @Schema(description = "签名密钥掩码（SQL 层脱敏，有值固定为 ******；提交含 *=不变更，明文=覆盖，空=清空）")
     private String callbackSecret;
     @Schema(description = "启用开关：1=启用/0=停用")
     private Integer enabled;

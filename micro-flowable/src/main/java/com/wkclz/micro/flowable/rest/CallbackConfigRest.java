@@ -32,7 +32,7 @@ public class CallbackConfigRest {
     @Resource
     private FlowableCallbackConfigService callbackConfigService;
 
-    @Operation(summary = "1.回调配置-分页查询", description = "processCode 必填，nodeKey/eventType/enabled 可选过滤")
+    @Operation(summary = "1.回调配置-分页查询", description = "processCode 必填，nodeKey/eventType/enabled 可选过滤；签名密钥 SQL 层掩码（有值固定 ******）")
     @GetMapping(Route.CALLBACK_PAGE)
     public R<PageData<CallbackConfigResp>> page(@Valid CallbackConfigPageReq req) {
         FlowableCallbackConfig query = BeanUtil.cp(req, FlowableCallbackConfig.class);
@@ -46,7 +46,7 @@ public class CallbackConfigRest {
         return R.ok(BeanUtil.cp(callbackConfigService.create(req), CallbackConfigResp.class));
     }
 
-    @Operation(summary = "3.回调配置-修改", description = "version 乐观锁；nodeKey/callbackSecret 传空可清空（节点级改回流程级）")
+    @Operation(summary = "3.回调配置-修改", description = "version 乐观锁；nodeKey 传空可清空（节点级改回流程级）；签名密钥 空=清空、含*=不变更（掩码回显）、明文=覆盖")
     @PostMapping(Route.CALLBACK_UPDATE)
     public R<CallbackConfigResp> update(@Valid @RequestBody CallbackConfigUpdateReq req) {
         return R.ok(BeanUtil.cp(callbackConfigService.update(req), CallbackConfigResp.class));

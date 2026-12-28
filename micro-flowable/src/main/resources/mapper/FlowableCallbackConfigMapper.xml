@@ -2,12 +2,27 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.wkclz.micro.flowable.mapper.FlowableCallbackConfigMapper">
 
-    <!-- 回调配置分页：processCode 必填 + nodeKey/eventType/enabled 可选过滤 -->
+    <!-- 回调配置分页：processCode 必填 + nodeKey/eventType/enabled 可选过滤；
+         签名密钥不出库，SQL 层掩码为 6 个 *（提交含 * 视为不变更，明文=覆盖，空=清空） -->
     <select id="getPage"
             parameterType="com.wkclz.micro.flowable.bean.entity.FlowableCallbackConfig"
             resultType="com.wkclz.micro.flowable.bean.entity.FlowableCallbackConfig">
         SELECT
-            *
+            id,
+            process_code,
+            node_key,
+            event_type,
+            callback_url,
+            CASE WHEN callback_secret IS NOT NULL AND callback_secret != '' THEN '******' ELSE callback_secret END AS callback_secret,
+            enabled,
+            tenant_code,
+            sort,
+            create_time,
+            create_by,
+            update_time,
+            update_by,
+            remark,
+            version
         FROM
             flowable_callback_config
         WHERE
