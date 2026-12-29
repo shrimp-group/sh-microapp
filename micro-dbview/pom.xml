@@ -22,6 +22,10 @@
             <artifactId>sh-redis</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.wkclz.microapp</groupId>
+            <artifactId>micro-ds-client</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>

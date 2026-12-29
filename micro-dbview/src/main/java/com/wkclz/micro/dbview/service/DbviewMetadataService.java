@@ -1,18 +1,14 @@
 package com.wkclz.micro.dbview.service;
 
-import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.dbview.bean.dto.ColumnInfo;
 import com.wkclz.micro.dbview.bean.dto.IndexInfo;
 import com.wkclz.micro.dbview.bean.dto.TableDetail;
 import com.wkclz.micro.dbview.bean.dto.TableInfo;
-import com.wkclz.micro.dbview.bean.entity.DbviewDatasource;
 import com.wkclz.micro.dbview.config.DbviewConfig;
-import com.wkclz.micro.dbview.mapper.DbviewDatasourceMapper;
-import com.wkclz.mybatis.bean.DataSourceInfo;
 import com.wkclz.redis.helper.RedisHelper;
+import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -20,7 +16,6 @@ import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 @Service
@@ -30,29 +25,24 @@ public class DbviewMetadataService {
 
     private static final String CACHE_PREFIX = "dbview:metadata:";
 
-    @Autowired
-    private DbviewDatasourceMapper datasourceMapper;
-
-    @Autowired
+    @Resource
+    private RedisHelper redisHelper;
+    @Resource
+    private DbviewConfig dbviewConfig;
+    @Resource
+    private RedisTemplate<String, Object> redisTemplate;
+    @Resource
     private DbviewConnectionService connectionService;
 
-    @Autowired
-    private DbviewConfig dbviewConfig;
-
-    @Autowired
-    private RedisHelper redisHelper;
-
-    @Autowired
-    private RedisTemplate<String, Object> redisTemplate;
-
     @SuppressWarnings("unchecked")
-    public List<String> getSchemas(Long datasourceId) {
-        String cacheKey = CACHE_PREFIX + datasourceId + ":schemas";
+    public List<String> getSchemas(String dsCode) {
+        log.info("查询元数据数据库列表, dsCode={}", dsCode);
+        String cacheKey = CACHE_PREFIX + dsCode + ":schemas";
         Object cached = redisHelper.get(cacheKey);
         if (cached != null) {
             return (List<String>) cached;
         }
-        List<String> schemas = executeOnDatasource(datasourceId, conn -> {
+        List<String> schemas = connectionService.execute(dsCode, conn -> {
             List<String> list = new ArrayList<>();
             try (Statement stmt = conn.createStatement();
                  ResultSet rs = stmt.executeQuery("SHOW DATABASES")) {
@@ -67,16 +57,16 @@ public class DbviewMetadataService {
     }
 
     @SuppressWarnings("unchecked")
-    public List<TableInfo> getTables(Long datasourceId, String schemaName) {
-        String cacheKey = CACHE_PREFIX + datasourceId + ":tables:" + schemaName;
+    public List<TableInfo> getTables(String dsCode, String schemaName) {
+        log.info("查询元数据表列表, dsCode={}, schemaName={}", dsCode, schemaName);
+        String cacheKey = CACHE_PREFIX + dsCode + ":tables:" + schemaName;
         Object cached = redisHelper.get(cacheKey);
         if (cached != null) {
             return (List<TableInfo>) cached;
         }
-        final String finalSchemaName = schemaName;
-        List<TableInfo> tables = executeOnDatasource(datasourceId, conn -> {
+        List<TableInfo> tables = connectionService.execute(dsCode, conn -> {
             List<TableInfo> list = new ArrayList<>();
-            String schema = finalSchemaName != null ? finalSchemaName : conn.getCatalog();
+            String schema = schemaName != null ? schemaName : conn.getCatalog();
             String sql = "SELECT TABLE_NAME, TABLE_COMMENT, ENGINE, TABLE_ROWS, DATA_LENGTH, CREATE_TIME, UPDATE_TIME " +
                     "FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ?";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -102,16 +92,16 @@ public class DbviewMetadataService {
     }
 
     @SuppressWarnings("unchecked")
-    public List<ColumnInfo> getColumns(Long datasourceId, String schemaName, String tableName) {
-        String cacheKey = CACHE_PREFIX + datasourceId + ":columns:" + schemaName + ":" + tableName;
+    public List<ColumnInfo> getColumns(String dsCode, String schemaName, String tableName) {
+        log.info("查询元数据字段列表, dsCode={}, schemaName={}, tableName={}", dsCode, schemaName, tableName);
+        String cacheKey = CACHE_PREFIX + dsCode + ":columns:" + schemaName + ":" + tableName;
         Object cached = redisHelper.get(cacheKey);
         if (cached != null) {
             return (List<ColumnInfo>) cached;
         }
-        final String finalSchemaName = schemaName;
-        List<ColumnInfo> columns = executeOnDatasource(datasourceId, conn -> {
+        List<ColumnInfo> columns = connectionService.execute(dsCode, conn -> {
             List<ColumnInfo> list = new ArrayList<>();
-            String schema = finalSchemaName != null ? finalSchemaName : conn.getCatalog();
+            String schema = schemaName != null ? schemaName : conn.getCatalog();
             String sql = "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, COLUMN_COMMENT, IS_NULLABLE, " +
                     "COLUMN_DEFAULT, COLUMN_KEY, ORDINAL_POSITION, EXTRA " +
                     "FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? " +
@@ -142,13 +132,14 @@ public class DbviewMetadataService {
     }
 
     @SuppressWarnings("unchecked")
-    public List<IndexInfo> getIndexes(Long datasourceId, String schemaName, String tableName) {
-        String cacheKey = CACHE_PREFIX + datasourceId + ":indexes:" + schemaName + ":" + tableName;
+    public List<IndexInfo> getIndexes(String dsCode, String schemaName, String tableName) {
+        log.info("查询元数据索引列表, dsCode={}, schemaName={}, tableName={}", dsCode, schemaName, tableName);
+        String cacheKey = CACHE_PREFIX + dsCode + ":indexes:" + schemaName + ":" + tableName;
         Object cached = redisHelper.get(cacheKey);
         if (cached != null) {
             return (List<IndexInfo>) cached;
         }
-        List<IndexInfo> indexes = executeOnDatasource(datasourceId, conn -> {
+        List<IndexInfo> indexes = connectionService.execute(dsCode, conn -> {
             List<IndexInfo> list = new ArrayList<>();
             String qualifiedTable = (schemaName != null ? "`" + schemaName + "`." : "") + "`" + tableName + "`";
             try (Statement stmt = conn.createStatement();
@@ -170,13 +161,14 @@ public class DbviewMetadataService {
         return indexes;
     }
 
-    public String getTableDdl(Long datasourceId, String schemaName, String tableName) {
-        String cacheKey = CACHE_PREFIX + datasourceId + ":ddl:" + schemaName + ":" + tableName;
+    public String getTableDdl(String dsCode, String schemaName, String tableName) {
+        log.info("查询建表 DDL, dsCode={}, schemaName={}, tableName={}", dsCode, schemaName, tableName);
+        String cacheKey = CACHE_PREFIX + dsCode + ":ddl:" + schemaName + ":" + tableName;
         Object cached = redisHelper.get(cacheKey);
         if (cached != null) {
             return (String) cached;
         }
-        String ddl = executeOnDatasource(datasourceId, conn -> {
+        String ddl = connectionService.execute(dsCode, conn -> {
             String qualifiedTable = (schemaName != null ? "`" + schemaName + "`." : "") + "`" + tableName + "`";
             try (Statement stmt = conn.createStatement();
                  ResultSet rs = stmt.executeQuery("SHOW CREATE TABLE " + qualifiedTable)) {
@@ -192,8 +184,9 @@ public class DbviewMetadataService {
         return ddl;
     }
 
-    public TableDetail getTableDetail(Long datasourceId, String schemaName, String tableName) {
-        List<TableInfo> tables = getTables(datasourceId, schemaName);
+    public TableDetail getTableDetail(String dsCode, String schemaName, String tableName) {
+        log.info("查询表详情, dsCode={}, schemaName={}, tableName={}", dsCode, schemaName, tableName);
+        List<TableInfo> tables = getTables(dsCode, schemaName);
         TableInfo matchTable = null;
         if (tables != null) {
             for (TableInfo t : tables) {
@@ -205,44 +198,18 @@ public class DbviewMetadataService {
         }
         TableDetail detail = new TableDetail();
         detail.setTableInfo(matchTable);
-        detail.setColumns(getColumns(datasourceId, schemaName, tableName));
-        detail.setIndexes(getIndexes(datasourceId, schemaName, tableName));
-        detail.setDdl(getTableDdl(datasourceId, schemaName, tableName));
+        detail.setColumns(getColumns(dsCode, schemaName, tableName));
+        detail.setIndexes(getIndexes(dsCode, schemaName, tableName));
+        detail.setDdl(getTableDdl(dsCode, schemaName, tableName));
         return detail;
     }
 
-    public void refreshCache(Long datasourceId) {
-        log.info("刷新元数据缓存, datasourceId={}", datasourceId);
-        String pattern = CACHE_PREFIX + datasourceId + ":*";
+    public void refreshCache(String dsCode) {
+        log.info("刷新元数据缓存, dsCode={}", dsCode);
+        String pattern = CACHE_PREFIX + dsCode + ":*";
         Set<String> keys = redisTemplate.keys(pattern);
         if (keys != null && !keys.isEmpty()) {
             redisHelper.delete(keys);
         }
-    }
-
-    private <T> T executeOnDatasource(Long datasourceId, ThrowingFunction<Connection, T> action) {
-        DbviewDatasource ds = datasourceMapper.selectById(datasourceId);
-        if (ds == null) {
-            throw ValidationException.of("数据源不存在: " + datasourceId);
-        }
-        String password = connectionService.decryptPassword(ds.getPassword());
-        DataSourceInfo info = new DataSourceInfo();
-        info.setUrl(ds.getJdbcUrl());
-        info.setUsername(ds.getUsername());
-        info.setPassword(password);
-
-        return CompletableFuture.supplyAsync(() -> {
-            try (Connection conn = DataSourceInfo.getConnect(info)) {
-                return action.apply(conn);
-            } catch (SQLException e) {
-                log.error("数据库操作失败, datasourceId: {}", datasourceId, e);
-                throw new RuntimeException("数据库操作失败: " + e.getMessage(), e);
-            }
-        }).join();
-    }
-
-    @FunctionalInterface
-    public interface ThrowingFunction<T, R> {
-        R apply(T t) throws SQLException;
     }
 }
