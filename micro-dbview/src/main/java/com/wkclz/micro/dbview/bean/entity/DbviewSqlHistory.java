@@ -9,8 +9,8 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = false)
 public class DbviewSqlHistory extends BaseEntity {
 
-    @Schema(description = "数据源ID")
-    private Long datasourceId;
+    @Schema(description = "数据源编码")
+    private String dsCode;
 
     @Schema(description = "执行人")
     private String userCode;

@@ -27,7 +27,7 @@ public class SchemaDiffReq {
         private SourceType type;
 
         /** type=DATASOURCE 时必填 */
-        private Long datasourceId;
+        private String dsCode;
 
         /** type=DATASOURCE 时必填 */
         private String schemaName;

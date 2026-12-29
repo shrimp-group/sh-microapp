@@ -5,7 +5,7 @@ import lombok.Data;
 @Data
 public class DdlPreview {
     private String ddl;
-    private Long datasourceId;
+    private String dsCode;
     private String schemaName;
     private String tableName;
 }

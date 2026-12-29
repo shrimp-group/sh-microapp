@@ -5,16 +5,13 @@ import com.wkclz.core.exception.ValidationException;
 import com.wkclz.core.identity.IdentityContext;
 import com.wkclz.micro.dbview.bean.dto.SqlExecuteRequest;
 import com.wkclz.micro.dbview.bean.dto.SqlResult;
-import com.wkclz.micro.dbview.bean.entity.DbviewDatasource;
 import com.wkclz.micro.dbview.bean.entity.DbviewSqlHistory;
 import com.wkclz.micro.dbview.bean.enums.SqlType;
 import com.wkclz.micro.dbview.config.DbviewConfig;
-import com.wkclz.micro.dbview.mapper.DbviewDatasourceMapper;
-import com.wkclz.mybatis.bean.DataSourceInfo;
+import jakarta.annotation.Resource;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.sql.*;
@@ -22,87 +19,62 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 
 @Service
 public class DbviewSqlService {
 
     private static final Logger log = LoggerFactory.getLogger(DbviewSqlService.class);
 
-    @Autowired
-    private DbviewDatasourceMapper datasourceMapper;
-
-    @Autowired
-    private DbviewConnectionService connectionService;
-
-    @Autowired
-    private DbviewDatasourcePermissionService permissionService;
-
-    @Autowired
-    private DbviewSqlHistoryService sqlHistoryService;
-
-    @Autowired
+    @Resource
     private DbviewConfig dbviewConfig;
+    @Resource
+    private DbviewConnectionService connectionService;
+    @Resource
+    private DbviewDatasourcePermissionService permissionService;
+    @Resource
+    private DbviewSqlHistoryService sqlHistoryService;
 
     /**
      * 动态 SQL 执行：经权限与单语句校验后在目标数据源执行，无论成败均落执行历史便于审计
      */
     public SqlResult execute(SqlExecuteRequest request) {
-        Long datasourceId = request.getDatasourceId();
+        String dsCode = request.getDsCode();
         String sql = request.getSql().trim();
 
         if (StringUtils.isBlank(sql)) {
             throw ValidationException.of("SQL不能为空");
         }
-
         if (containsMultipleStatements(sql)) {
             throw ValidationException.of("一次只能执行一条SQL语句");
         }
 
-        permissionService.check(datasourceId, sql, request.getConfirmDangerous());
+        permissionService.check(dsCode, sql, request.getConfirmDangerous());
 
         SqlType sqlType = SqlType.parse(sql);
         int maxRows = Math.min(
                 request.getMaxRows() != null ? request.getMaxRows() : dbviewConfig.getMaxRows(),
                 dbviewConfig.getMaxRowsLimit()
         );
-        log.info("动态 SQL 执行, datasourceId={}, sqlType={}, maxRows={}", datasourceId, sqlType, maxRows);
-
-        DbviewDatasource ds = datasourceMapper.selectById(datasourceId);
-        if (ds == null) {
-            throw ValidationException.of("数据源不存在: " + datasourceId);
-        }
-        String password = connectionService.decryptPassword(ds.getPassword());
-        DataSourceInfo info = new DataSourceInfo();
-        info.setUrl(ds.getJdbcUrl());
-        info.setUsername(ds.getUsername());
-        info.setPassword(password);
+        log.info("动态 SQL 执行, dsCode={}, sqlType={}, maxRows={}", dsCode, sqlType, maxRows);
 
         long startTime = System.currentTimeMillis();
         String userCode = IdentityContext.getUserCode();
 
         try {
-            SqlResult result = CompletableFuture.supplyAsync(() -> {
-                try (Connection conn = DataSourceInfo.getConnect(info)) {
-                    return doExecute(conn, sql, sqlType, maxRows);
-                } catch (SQLException e) {
-                    log.error("SQL 执行失败, datasourceId: {}, sqlType: {}", datasourceId, sqlType, e);
-                    throw new RuntimeException(e.getMessage(), e);
-                }
-            }).join();
+            SqlResult result = connectionService.execute(dsCode, conn -> doExecute(conn, sql, sqlType, maxRows));
 
             long costMs = System.currentTimeMillis() - startTime;
             result.setCostMs(costMs);
             result.setSqlType(sqlType.name());
 
-            sqlHistoryService.insertHistory(datasourceId, userCode, sql, sqlType.name(),
+            sqlHistoryService.insertHistory(dsCode, userCode, sql, sqlType.name(),
                     1, result.getAffectedRows(), costMs, null);
 
             return result;
         } catch (Exception e) {
             long costMs = System.currentTimeMillis() - startTime;
             String errorMsg = e.getCause() != null ? e.getCause().getMessage() : e.getMessage();
-            sqlHistoryService.insertHistory(datasourceId, userCode, sql, sqlType.name(),
+            sqlHistoryService.insertHistory(dsCode, userCode, sql, sqlType.name(),
                     0, 0L, costMs, errorMsg);
             throw ValidationException.of("SQL执行失败: " + errorMsg);
         }

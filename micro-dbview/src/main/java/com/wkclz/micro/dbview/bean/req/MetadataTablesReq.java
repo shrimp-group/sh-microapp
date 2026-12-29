@@ -1,13 +1,13 @@
 package com.wkclz.micro.dbview.bean.req;
 
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 import java.io.Serializable;
 
 @Data
 public class MetadataTablesReq implements Serializable {
-    @NotNull(message = "数据源ID不能为空")
-    private Long datasourceId;
+    @NotBlank(message = "数据源编码不能为空")
+    private String dsCode;
     private String schemaName;
 }

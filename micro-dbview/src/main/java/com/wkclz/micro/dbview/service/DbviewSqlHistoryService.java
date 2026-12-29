@@ -16,12 +16,12 @@ public class DbviewSqlHistoryService extends BaseService<DbviewSqlHistory, Dbvie
         return PageQuery.page(entity, mapper::getHistoryList);
     }
 
-    public void insertHistory(Long datasourceId, String userCode, String sql, String sqlType,
+    public void insertHistory(String dsCode, String userCode, String sql, String sqlType,
                               Integer status, Long affectedRows, Long costMs, String errorMessage) {
-        log.info("SQL 执行历史落库, datasourceId={}, userCode={}, sqlType={}, status={}, costMs={}",
-            datasourceId, userCode, sqlType, status, costMs);
+        log.info("SQL 执行历史落库, dsCode={}, userCode={}, sqlType={}, status={}, costMs={}",
+            dsCode, userCode, sqlType, status, costMs);
         DbviewSqlHistory history = new DbviewSqlHistory();
-        history.setDatasourceId(datasourceId);
+        history.setDsCode(dsCode);
         history.setUserCode(userCode);
         history.setSqlText(sql);
         history.setSqlType(sqlType);

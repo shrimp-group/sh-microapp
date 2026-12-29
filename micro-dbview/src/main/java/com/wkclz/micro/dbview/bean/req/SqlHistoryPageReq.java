@@ -7,5 +7,5 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class SqlHistoryPageReq extends PageReq {
-    private Long datasourceId;
+    private String dsCode;
 }

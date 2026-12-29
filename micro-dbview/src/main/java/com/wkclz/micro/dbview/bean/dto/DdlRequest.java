@@ -8,8 +8,8 @@ import lombok.Data;
 @Data
 public class DdlRequest {
 
-    @NotNull
-    private Long datasourceId;
+    @NotBlank
+    private String dsCode;
 
     private String schemaName;
 

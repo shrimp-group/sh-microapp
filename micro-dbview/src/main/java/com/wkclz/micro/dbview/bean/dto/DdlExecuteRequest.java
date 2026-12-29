@@ -1,14 +1,13 @@
 package com.wkclz.micro.dbview.bean.dto;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 @Data
 public class DdlExecuteRequest {
 
-    @NotNull
-    private Long datasourceId;
+    @NotBlank
+    private String dsCode;
 
     private String schemaName;
 

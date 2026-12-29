@@ -11,5 +11,5 @@ public interface DbviewDatasourcePermissionMapper extends BaseMapper<DbviewDatas
 
     List<DbviewDatasourcePermission> getPermissionList(DbviewDatasourcePermission entity);
 
-    DbviewDatasourcePermission selectByDatasourceIdAndUserCode(Long datasourceId, String userCode);
+    DbviewDatasourcePermission selectByDsCodeAndUserCode(String dsCode, String userCode);
 }

@@ -7,5 +7,5 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class PermissionPageReq extends PageReq {
-    private Long datasourceId;
+    private String dsCode;
 }

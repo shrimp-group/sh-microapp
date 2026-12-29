@@ -8,9 +8,9 @@ import com.wkclz.micro.dbview.bean.enums.DdlType;
 import com.wkclz.micro.dbview.service.DbviewDdlService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping(Route.PREFIX)
 public class DdlRest {
 
-    @Autowired
+    @Resource
     private DbviewDdlService ddlService;
 
     @Operation(summary = "1. DDL-添加字段")
@@ -108,7 +108,7 @@ public class DdlRest {
     @PostMapping(Route.DDL_EXECUTE_DDL)
     public R<Void> executeDdl(@Valid @RequestBody DdlExecuteRequest request) {
         log.info("DDL 语句执行, request={}", request);
-        ddlService.executeDdl(request.getDatasourceId(), request.getSchemaName(),
+        ddlService.executeDdl(request.getDsCode(), request.getSchemaName(),
                 request.getDdl(), request.getConfirmDangerous());
         return R.ok();
     }

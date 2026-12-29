@@ -5,7 +5,7 @@
     <select id="getPermissionList" parameterType="com.wkclz.micro.dbview.bean.entity.DbviewDatasourcePermission" resultType="com.wkclz.micro.dbview.bean.entity.DbviewDatasourcePermission">
         SELECT
             id,
-            datasource_id,
+            ds_code,
             user_code,
             permission_level,
             sort,
@@ -19,7 +19,7 @@
             dbview_datasource_permission
         WHERE
             deleted = 0
-            <if test="datasourceId != null">AND datasource_id = #{datasourceId}</if>
+            <if test="dsCode != null">AND ds_code = #{dsCode}</if>
             <if test="userCode != null">AND user_code = #{userCode}</if>
             <if test="permissionLevel != null">AND permission_level = #{permissionLevel}</if>
         ORDER BY
@@ -27,10 +27,10 @@
             id ASC
     </select>
 
-    <select id="selectByDatasourceIdAndUserCode" resultType="com.wkclz.micro.dbview.bean.entity.DbviewDatasourcePermission">
+    <select id="selectByDsCodeAndUserCode" resultType="com.wkclz.micro.dbview.bean.entity.DbviewDatasourcePermission">
         SELECT
             id,
-            datasource_id,
+            ds_code,
             user_code,
             permission_level,
             sort,
@@ -44,7 +44,7 @@
             dbview_datasource_permission
         WHERE
             deleted = 0
-            AND datasource_id = #{datasourceId}
+            AND ds_code = #{dsCode}
             AND user_code = #{userCode}
         LIMIT 1
     </select>

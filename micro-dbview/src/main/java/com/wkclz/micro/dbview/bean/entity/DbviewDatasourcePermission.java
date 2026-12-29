@@ -9,8 +9,8 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = false)
 public class DbviewDatasourcePermission extends BaseEntity {
 
-    @Schema(description = "数据源ID")
-    private Long datasourceId;
+    @Schema(description = "数据源编码(ds_source.ds_code)")
+    private String dsCode;
 
     @Schema(description = "用户编码")
     private String userCode;
@@ -22,7 +22,7 @@ public class DbviewDatasourcePermission extends BaseEntity {
         if (target == null) { target = new DbviewDatasourcePermission(); }
         if (source == null) { return target; }
         target.setId(source.getId());
-        target.setDatasourceId(source.getDatasourceId());
+        target.setDsCode(source.getDsCode());
         target.setUserCode(source.getUserCode());
         target.setPermissionLevel(source.getPermissionLevel());
         target.setSort(source.getSort());
@@ -39,7 +39,7 @@ public class DbviewDatasourcePermission extends BaseEntity {
         if (target == null) { target = new DbviewDatasourcePermission(); }
         if (source == null) { return target; }
         if (source.getId() != null) { target.setId(source.getId()); }
-        if (source.getDatasourceId() != null) { target.setDatasourceId(source.getDatasourceId()); }
+        if (source.getDsCode() != null) { target.setDsCode(source.getDsCode()); }
         if (source.getUserCode() != null) { target.setUserCode(source.getUserCode()); }
         if (source.getPermissionLevel() != null) { target.setPermissionLevel(source.getPermissionLevel()); }
         if (source.getSort() != null) { target.setSort(source.getSort()); }

@@ -10,10 +10,10 @@ import com.wkclz.micro.dbview.utils.schemadiff.SchemaDiffUtil;
 import com.wkclz.micro.dbview.utils.schemadiff.model.DiffOptions;
 import com.wkclz.micro.dbview.utils.schemadiff.model.DiffResult;
 import com.wkclz.micro.dbview.utils.schemadiff.model.TableStructure;
+import jakarta.annotation.Resource;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -26,7 +26,7 @@ public class DbviewDiffService {
 
     private static final Logger log = LoggerFactory.getLogger(DbviewDiffService.class);
 
-    @Autowired
+    @Resource
     private DbviewMetadataService metadataService;
 
     public SchemaDiffResp diff(SchemaDiffReq req) {
@@ -67,9 +67,9 @@ public class DbviewDiffService {
 
     /** 从数据源上下文取表结构：SHOW CREATE TABLE → 统一解析路径（复用元数据缓存） */
     private Map<String, TableStructure> resolveDatasource(DiffSourceReq source) {
-        Long datasourceId = source.getDatasourceId();
-        if (datasourceId == null) {
-            throw ValidationException.of("数据源对比源必须指定 datasourceId");
+        String dsCode = source.getDsCode();
+        if (StringUtils.isBlank(dsCode)) {
+            throw ValidationException.of("数据源对比源必须指定 dsCode");
         }
         String schemaName = source.getSchemaName();
         if (StringUtils.isBlank(schemaName)) {
@@ -79,35 +79,35 @@ public class DbviewDiffService {
         List<String> tableNames = new ArrayList<>();
         if (StringUtils.isNotBlank(source.getTableName())) {
             String tableName = source.getTableName();
-            boolean exists = metadataService.getTables(datasourceId, schemaName).stream()
+            boolean exists = metadataService.getTables(dsCode, schemaName).stream()
                     .anyMatch(t -> tableName.equals(t.getTableName()));
             if (!exists) {
-                log.error("table not found, datasourceId: {}, schema: {}, table: {}", datasourceId, schemaName, tableName);
+                log.error("table not found, dsCode: {}, schema: {}, table: {}", dsCode, schemaName, tableName);
                 throw ValidationException.of("表不存在: " + schemaName + "." + tableName);
             }
             tableNames.add(tableName);
         } else {
-            List<TableInfo> tables = metadataService.getTables(datasourceId, schemaName);
+            List<TableInfo> tables = metadataService.getTables(dsCode, schemaName);
             tables.forEach(t -> tableNames.add(t.getTableName()));
         }
         if (tableNames.isEmpty()) {
-            log.error("resolve datasource source empty, datasourceId: {}, schema: {}", datasourceId, schemaName);
-            throw ValidationException.of("对比源中没有表: datasourceId=" + datasourceId + ", schema=" + schemaName);
+            log.error("resolve datasource source empty, dsCode: {}, schema: {}", dsCode, schemaName);
+            throw ValidationException.of("对比源中没有表: dsCode=" + dsCode + ", schema=" + schemaName);
         }
 
         Map<String, TableStructure> result = new LinkedHashMap<>();
         for (String tableName : tableNames) {
-            String ddl = metadataService.getTableDdl(datasourceId, schemaName, tableName);
+            String ddl = metadataService.getTableDdl(dsCode, schemaName, tableName);
             if (StringUtils.isBlank(ddl)) {
-                log.error("resolve datasource get ddl failed, datasourceId: {}, schema: {}, table: {}",
-                        datasourceId, schemaName, tableName);
+                log.error("resolve datasource get ddl failed, dsCode: {}, schema: {}, table: {}",
+                        dsCode, schemaName, tableName);
                 throw ValidationException.of("获取建表 DDL 失败: " + schemaName + "." + tableName);
             }
             TableStructure ts = DdlParseUtil.parseTable(ddl);
             result.put(ts.getTableName(), ts);
         }
-        log.info("resolve datasource source done, datasourceId: {}, schema: {}, tables: {}",
-                datasourceId, schemaName, result.size());
+        log.info("resolve datasource source done, dsCode: {}, schema: {}, tables: {}",
+                dsCode, schemaName, result.size());
         return result;
     }
 
@@ -116,7 +116,7 @@ public class DbviewDiffService {
             return "UNKNOWN";
         }
         return switch (source.getType()) {
-            case DATASOURCE -> "DATASOURCE:" + source.getDatasourceId() + "." + source.getSchemaName()
+            case DATASOURCE -> "DATASOURCE:" + source.getDsCode() + "." + source.getSchemaName()
                     + (StringUtils.isNotBlank(source.getTableName()) ? "." + source.getTableName() : "");
             case DDL_TEXT -> "DDL_TEXT(" + (source.getDdlText() == null ? 0 : source.getDdlText().length()) + " chars)";
         };

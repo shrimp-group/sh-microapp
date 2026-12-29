@@ -7,7 +7,7 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class SqlHistoryResp extends EntityResp {
-    private Long datasourceId;
+    private String dsCode;
     private String sql;
     private String sqlType;
     private Long costTime;

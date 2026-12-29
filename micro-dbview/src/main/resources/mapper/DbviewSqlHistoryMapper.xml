@@ -5,7 +5,7 @@
     <select id="getHistoryList" parameterType="com.wkclz.micro.dbview.bean.entity.DbviewSqlHistory" resultType="com.wkclz.micro.dbview.bean.entity.DbviewSqlHistory">
         SELECT
             id,
-            datasource_id,
+            ds_code,
             user_code,
             sql_text,
             sql_type,
@@ -18,7 +18,7 @@
             dbview_sql_history
         WHERE
             deleted = 0
-            <if test="datasourceId != null">AND datasource_id = #{datasourceId}</if>
+            <if test="dsCode != null">AND ds_code = #{dsCode}</if>
             <if test="userCode != null">AND user_code = #{userCode}</if>
             <if test="sqlType != null">AND sql_type = #{sqlType}</if>
             <if test="status != null">AND status = #{status}</if>

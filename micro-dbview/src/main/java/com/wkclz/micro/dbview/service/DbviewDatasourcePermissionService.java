@@ -65,22 +65,22 @@ public class DbviewDatasourcePermissionService extends BaseService<DbviewDatasou
         return mapper.getPermissionList(param);
     }
 
-    public PermissionLevel getPermissionLevel(Long datasourceId, String userCode) {
-        DbviewDatasourcePermission permission = mapper.selectByDatasourceIdAndUserCode(datasourceId, userCode);
+    public PermissionLevel getPermissionLevel(String dsCode, String userCode) {
+        DbviewDatasourcePermission permission = mapper.selectByDsCodeAndUserCode(dsCode, userCode);
         if (permission == null) {
             return null;
         }
         return PermissionLevel.of(permission.getPermissionLevel());
     }
 
-    public void check(Long datasourceId, String sql, Boolean confirmDangerous) {
+    public void check(String dsCode, String sql, Boolean confirmDangerous) {
         String userCode = IdentityContext.getUserCode();
-        log.info("数据源 SQL 权限校验, datasourceId={}, userCode={}", datasourceId, userCode);
+        log.info("数据源 SQL 权限校验, dsCode={}, userCode={}", dsCode, userCode);
         if (StringUtils.isBlank(userCode)) {
             throw ValidationException.of("用户未登录，无法执行SQL");
         }
 
-        PermissionLevel level = getPermissionLevel(datasourceId, userCode);
+        PermissionLevel level = getPermissionLevel(dsCode, userCode);
         if (level == null) {
             throw ValidationException.of("您没有该数据源的访问权限");
         }
@@ -114,10 +114,10 @@ public class DbviewDatasourcePermissionService extends BaseService<DbviewDatasou
     }
 
     private void duplicateCheck(DbviewDatasourcePermission entity) {
-        if (entity.getDatasourceId() == null || StringUtils.isBlank(entity.getUserCode())) {
+        if (entity.getDsCode() == null || StringUtils.isBlank(entity.getUserCode())) {
             return;
         }
-        DbviewDatasourcePermission existing = mapper.selectByDatasourceIdAndUserCode(entity.getDatasourceId(), entity.getUserCode());
+        DbviewDatasourcePermission existing = mapper.selectByDsCodeAndUserCode(entity.getDsCode(), entity.getUserCode());
         if (existing == null) {
             return;
         }

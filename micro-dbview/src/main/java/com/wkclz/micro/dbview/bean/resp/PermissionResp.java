@@ -7,7 +7,7 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class PermissionResp extends EntityResp {
-    private Long datasourceId;
+    private String dsCode;
     private String userCode;
     private String permissionLevel;
 }

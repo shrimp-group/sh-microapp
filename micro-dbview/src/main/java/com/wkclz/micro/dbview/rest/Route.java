@@ -7,14 +7,6 @@ public interface Route {
 
     String PREFIX = "/micro-dbview";
 
-    String DATASOURCE_PAGE = "/datasource/page";
-    String DATASOURCE_INFO = "/datasource/info";
-    String DATASOURCE_CREATE = "/datasource/create";
-    String DATASOURCE_UPDATE = "/datasource/update";
-    String DATASOURCE_REMOVE = "/datasource/remove";
-    String DATASOURCE_OPTIONS = "/datasource/options";
-    String DATASOURCE_TEST_CONNECTION = "/datasource/test-connection";
-
     String PERMISSION_PAGE = "/permission/page";
     String PERMISSION_CREATE = "/permission/create";
     String PERMISSION_UPDATE = "/permission/update";

@@ -3,50 +3,35 @@ package com.wkclz.micro.dbview.service;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.core.identity.IdentityContext;
 import com.wkclz.micro.dbview.bean.dto.*;
-import com.wkclz.micro.dbview.bean.entity.DbviewDatasource;
 import com.wkclz.micro.dbview.bean.enums.SqlType;
-import com.wkclz.micro.dbview.config.DbviewConfig;
-import com.wkclz.micro.dbview.mapper.DbviewDatasourceMapper;
-import com.wkclz.mybatis.bean.DataSourceInfo;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.sql.Connection;
 import java.sql.Statement;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 @Slf4j
 @Service
 public class DbviewDdlService {
 
-    @Autowired
-    private DbviewDatasourceMapper datasourceMapper;
-
-    @Autowired
-    private DbviewConnectionService connectionService;
-
-    @Autowired
-    private DbviewDatasourcePermissionService permissionService;
-
-    @Autowired
-    private DbviewSqlHistoryService sqlHistoryService;
-
-    @Autowired
+    @Resource
     private DbviewMetadataService metadataService;
-
-    @Autowired
-    private DbviewConfig dbviewConfig;
+    @Resource
+    private DbviewConnectionService connectionService;
+    @Resource
+    private DbviewDatasourcePermissionService permissionService;
+    @Resource
+    private DbviewSqlHistoryService sqlHistoryService;
 
     public DdlPreview preview(DdlRequest request) {
         log.info("DDL 预览生成, request={}", request);
         String ddl = generateDdl(request);
         DdlPreview preview = new DdlPreview();
         preview.setDdl(ddl);
-        preview.setDatasourceId(request.getDatasourceId());
+        preview.setDsCode(request.getDsCode());
         preview.setSchemaName(request.getSchemaName());
         preview.setTableName(request.getTableName());
         return preview;
@@ -55,50 +40,37 @@ public class DbviewDdlService {
     public void execute(DdlRequest request) {
         log.info("DDL 操作执行, request={}", request);
         String userCode = IdentityContext.getUserCode();
-        permissionService.check(request.getDatasourceId(), "ALTER TABLE", true);
+        permissionService.check(request.getDsCode(), "ALTER TABLE", true);
 
         String ddl = generateDdl(request);
-        executeDdlInternal(request.getDatasourceId(), ddl, userCode);
+        executeDdlInternal(request.getDsCode(), ddl, userCode);
     }
 
-    public void executeDdl(Long datasourceId, String schemaName, String ddl, Boolean confirmDangerous) {
-        log.info("DDL 语句执行, datasourceId={}, schemaName={}", datasourceId, schemaName);
+    public void executeDdl(String dsCode, String schemaName, String ddl, Boolean confirmDangerous) {
+        log.info("DDL 语句执行, dsCode={}, schemaName={}", dsCode, schemaName);
         String userCode = IdentityContext.getUserCode();
-        permissionService.check(datasourceId, ddl, confirmDangerous);
-        executeDdlInternal(datasourceId, ddl, userCode);
+        permissionService.check(dsCode, ddl, confirmDangerous);
+        executeDdlInternal(dsCode, ddl, userCode);
     }
 
-    private void executeDdlInternal(Long datasourceId, String ddl, String userCode) {
-        DbviewDatasource ds = datasourceMapper.selectById(datasourceId);
-        if (ds == null) {
-            throw ValidationException.of("数据源不存在: " + datasourceId);
-        }
-        String password = connectionService.decryptPassword(ds.getPassword());
-        DataSourceInfo info = new DataSourceInfo();
-        info.setUrl(ds.getJdbcUrl());
-        info.setUsername(ds.getUsername());
-        info.setPassword(password);
-
+    private void executeDdlInternal(String dsCode, String ddl, String userCode) {
         long startTime = System.currentTimeMillis();
         try {
-            CompletableFuture.runAsync(() -> {
-                try (Connection conn = DataSourceInfo.getConnect(info);
-                     Statement stmt = conn.createStatement()) {
+            connectionService.execute(dsCode, conn -> {
+                try (Statement stmt = conn.createStatement()) {
                     stmt.execute(ddl);
-                } catch (Exception e) {
-                    log.error("DDL 执行失败, datasourceId: {}", datasourceId, e);
-                    throw new RuntimeException(e.getMessage(), e);
                 }
-            }).join();
+                return null;
+            });
 
             long costMs = System.currentTimeMillis() - startTime;
-            sqlHistoryService.insertHistory(datasourceId, userCode, ddl,
+            sqlHistoryService.insertHistory(dsCode, userCode, ddl,
                     SqlType.ALTER.name(), 1, 0L, costMs, null);
-            metadataService.refreshCache(datasourceId);
+            metadataService.refreshCache(dsCode);
         } catch (Exception e) {
             long costMs = System.currentTimeMillis() - startTime;
             String errorMsg = e.getCause() != null ? e.getCause().getMessage() : e.getMessage();
-            sqlHistoryService.insertHistory(datasourceId, userCode, ddl,
+            sqlHistoryService.insertHistory(dsCode, userCode, ddl,
                     SqlType.ALTER.name(), 0, 0L, costMs, errorMsg);
             throw ValidationException.of("DDL执行失败: " + errorMsg);
         }
@@ -115,7 +87,7 @@ public class DbviewDdlService {
             case DROP_INDEX -> generateDropIndex(qualifiedTable, request.getIndex());
             case RENAME_TABLE -> generateRenameTable(qualifiedTable, request.getNewTableName(), request.getSchemaName());
             case COMMENT_TABLE -> generateCommentTable(qualifiedTable, request.getTableComment());
-            case COMMENT_COLUMN -> generateCommentColumn(qualifiedTable, request.getDatasourceId(), request.getSchemaName(), request.getTableName(), request.getColumn());
+            case COMMENT_COLUMN -> generateCommentColumn(qualifiedTable, request.getDsCode(), request.getSchemaName(), request.getTableName(), request.getColumn());
         };
     }
 
@@ -221,7 +193,7 @@ public class DbviewDdlService {
         return "ALTER TABLE " + qualifiedTable + " COMMENT '" + escapeSql(tableComment) + "'";
     }
 
-    private String generateCommentColumn(String qualifiedTable, Long datasourceId, String schemaName, String tableName, ColumnDefinition column) {
+    private String generateCommentColumn(String qualifiedTable, String dsCode, String schemaName, String tableName, ColumnDefinition column) {
         if (column == null || StringUtils.isBlank(column.getColumnName())) {
             throw ValidationException.of("字段名不能为空");
         }
@@ -232,7 +204,7 @@ public class DbviewDdlService {
         String columnType = column.getColumnType();
         Boolean nullable = column.getNullable();
         if (StringUtils.isBlank(columnType) || nullable == null) {
-            ColumnInfo currentColumn = findCurrentColumn(datasourceId, schemaName, tableName, column.getColumnName());
+            ColumnInfo currentColumn = findCurrentColumn(dsCode, schemaName, tableName, column.getColumnName());
             if (currentColumn != null) {
                 if (StringUtils.isBlank(columnType)) {
                     columnType = currentColumn.getColumnType();
@@ -257,9 +229,9 @@ public class DbviewDdlService {
         return sb.toString();
     }
 
-    private ColumnInfo findCurrentColumn(Long datasourceId, String schemaName, String tableName, String columnName) {
+    private ColumnInfo findCurrentColumn(String dsCode, String schemaName, String tableName, String columnName) {
         try {
-            List<ColumnInfo> columns = metadataService.getColumns(datasourceId, schemaName, tableName);
+            List<ColumnInfo> columns = metadataService.getColumns(dsCode, schemaName, tableName);
             if (columns != null) {
                 for (ColumnInfo col : columns) {
                     if (columnName.equals(col.getColumnName())) {

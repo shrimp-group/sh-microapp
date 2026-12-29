@@ -17,7 +17,5 @@ public class DbviewConfig {
 
     private Integer metadataCacheTtl = 300;
 
-    private String aesKey;
-
     private Integer historyRetainDays = 30;
 }

@@ -11,9 +11,9 @@ import com.wkclz.micro.dbview.service.DbviewSqlService;
 import com.wkclz.tool.utils.BeanUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping(Route.PREFIX)
 public class SqlRest {
 
-    @Autowired
+    @Resource
     private DbviewSqlService sqlService;
 
     @Operation(summary = "1. SQL-执行")
