@@ -53,12 +53,12 @@ class DbviewSqlHistoryServiceTest {
 
     @Test
     void insertHistoryShouldAssembleEntity() {
-        service.insertHistory(5L, "U1", "select 1", "SELECT", 1, 10L, 20L, null);
+        service.insertHistory("ds_x", "U1", "select 1", "SELECT", 1, 10L, 20L, null);
 
         ArgumentCaptor<DbviewSqlHistory> captor = ArgumentCaptor.forClass(DbviewSqlHistory.class);
         verify(mapper).insert(captor.capture());
         DbviewSqlHistory saved = captor.getValue();
-        assertEquals(5L, saved.getDatasourceId());
+        assertEquals("ds_x", saved.getDsCode());
         assertEquals("U1", saved.getUserCode());
         assertEquals("select 1", saved.getSqlText());
         assertEquals("SELECT", saved.getSqlType());

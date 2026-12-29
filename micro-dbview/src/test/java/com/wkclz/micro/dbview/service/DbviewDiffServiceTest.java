@@ -23,6 +23,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DbviewDiffServiceTest {
 
+    private static final String DS = "ds_x";
+
     private static final String BASE_DDL = """
             CREATE TABLE `t_user` (
               `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
@@ -63,15 +65,15 @@ class DbviewDiffServiceTest {
     }
 
     @Test
-    void shouldRejectDatasourceWithoutDatasourceId() {
+    void shouldRejectDatasourceWithoutDsCode() {
         SchemaDiffReq req = req(datasourceSource(null, "db", null), ddlTextSource(BASE_DDL));
         ValidationException ex = assertThrows(ValidationException.class, () -> diffService.diff(req));
-        assertEquals("数据源对比源必须指定 datasourceId", ex.getMessage());
+        assertEquals("数据源对比源必须指定 dsCode", ex.getMessage());
     }
 
     @Test
     void shouldRejectDatasourceWithoutSchemaName() {
-        SchemaDiffReq req = req(datasourceSource(1L, " ", null), ddlTextSource(BASE_DDL));
+        SchemaDiffReq req = req(datasourceSource(DS, " ", null), ddlTextSource(BASE_DDL));
         ValidationException ex = assertThrows(ValidationException.class, () -> diffService.diff(req));
         assertEquals("数据源对比源必须指定 schemaName", ex.getMessage());
     }
@@ -96,14 +98,14 @@ class DbviewDiffServiceTest {
     void shouldDiffByDatasourceWholeSchema() {
         TableInfo table = new TableInfo();
         table.setTableName("t_user");
-        when(metadataService.getTables(1L, "db")).thenReturn(List.of(table));
-        when(metadataService.getTableDdl(1L, "db", "t_user")).thenReturn(BASE_DDL);
-        when(metadataService.getTables(2L, "db2")).thenReturn(List.of(table));
-        when(metadataService.getTableDdl(2L, "db2", "t_user")).thenReturn(OTHER_DDL);
+        when(metadataService.getTables(DS, "db")).thenReturn(List.of(table));
+        when(metadataService.getTableDdl(DS, "db", "t_user")).thenReturn(BASE_DDL);
+        when(metadataService.getTables("ds_y", "db2")).thenReturn(List.of(table));
+        when(metadataService.getTableDdl("ds_y", "db2", "t_user")).thenReturn(OTHER_DDL);
 
-        SchemaDiffResp resp = diffService.diff(req(datasourceSource(1L, "db", null), datasourceSource(2L, "db2", null)));
-        assertEquals("DATASOURCE:1.db", resp.getBaseDesc());
-        assertEquals("DATASOURCE:2.db2", resp.getOtherDesc());
+        SchemaDiffResp resp = diffService.diff(req(datasourceSource(DS, "db", null), datasourceSource("ds_y", "db2", null)));
+        assertEquals("DATASOURCE:ds_x.db", resp.getBaseDesc());
+        assertEquals("DATASOURCE:ds_y.db2", resp.getOtherDesc());
         assertNotNull(resp.getDiffResult());
         assertNotNull(resp.getSyncDdls());
         assertEquals(1, resp.getDiffResult().getTotalTables());
@@ -113,14 +115,14 @@ class DbviewDiffServiceTest {
     void shouldDiffByDatasourceSingleTable() {
         TableInfo table = new TableInfo();
         table.setTableName("t_user");
-        when(metadataService.getTables(1L, "db")).thenReturn(List.of(table));
-        when(metadataService.getTableDdl(1L, "db", "t_user")).thenReturn(BASE_DDL);
-        when(metadataService.getTables(2L, "db2")).thenReturn(List.of(table));
-        when(metadataService.getTableDdl(2L, "db2", "t_user")).thenReturn(OTHER_DDL);
+        when(metadataService.getTables(DS, "db")).thenReturn(List.of(table));
+        when(metadataService.getTableDdl(DS, "db", "t_user")).thenReturn(BASE_DDL);
+        when(metadataService.getTables("ds_y", "db2")).thenReturn(List.of(table));
+        when(metadataService.getTableDdl("ds_y", "db2", "t_user")).thenReturn(OTHER_DDL);
 
-        SchemaDiffResp resp = diffService.diff(req(datasourceSource(1L, "db", "t_user"), datasourceSource(2L, "db2", "t_user")));
-        assertEquals("DATASOURCE:1.db.t_user", resp.getBaseDesc());
-        assertEquals("DATASOURCE:2.db2.t_user", resp.getOtherDesc());
+        SchemaDiffResp resp = diffService.diff(req(datasourceSource(DS, "db", "t_user"), datasourceSource("ds_y", "db2", "t_user")));
+        assertEquals("DATASOURCE:ds_x.db.t_user", resp.getBaseDesc());
+        assertEquals("DATASOURCE:ds_y.db2.t_user", resp.getOtherDesc());
         assertNotNull(resp.getDiffResult());
         assertNotNull(resp.getSyncDdls());
         assertEquals(1, resp.getDiffResult().getTotalTables());
@@ -130,18 +132,18 @@ class DbviewDiffServiceTest {
 
     @Test
     void shouldRejectDatasourceEmptySchema() {
-        when(metadataService.getTables(1L, "db")).thenReturn(List.of());
-        SchemaDiffReq req = req(datasourceSource(1L, "db", null), ddlTextSource(BASE_DDL));
+        when(metadataService.getTables(DS, "db")).thenReturn(List.of());
+        SchemaDiffReq req = req(datasourceSource(DS, "db", null), ddlTextSource(BASE_DDL));
         ValidationException ex = assertThrows(ValidationException.class, () -> diffService.diff(req));
-        assertEquals("对比源中没有表: datasourceId=1, schema=db", ex.getMessage());
+        assertEquals("对比源中没有表: dsCode=ds_x, schema=db", ex.getMessage());
     }
 
     @Test
     void shouldRejectDatasourceTableNotFound() {
         TableInfo table = new TableInfo();
         table.setTableName("t_user");
-        when(metadataService.getTables(1L, "db")).thenReturn(List.of(table));
-        SchemaDiffReq req = req(datasourceSource(1L, "db", "t_missing"), ddlTextSource(BASE_DDL));
+        when(metadataService.getTables(DS, "db")).thenReturn(List.of(table));
+        SchemaDiffReq req = req(datasourceSource(DS, "db", "t_missing"), ddlTextSource(BASE_DDL));
         ValidationException ex = assertThrows(ValidationException.class, () -> diffService.diff(req));
         assertEquals("表不存在: db.t_missing", ex.getMessage());
     }
@@ -150,17 +152,17 @@ class DbviewDiffServiceTest {
     void shouldRejectDatasourceWhenDdlBlank() {
         TableInfo table = new TableInfo();
         table.setTableName("t_user");
-        when(metadataService.getTables(1L, "db")).thenReturn(List.of(table));
-        when(metadataService.getTableDdl(1L, "db", "t_user")).thenReturn(" ");
-        SchemaDiffReq req = req(datasourceSource(1L, "db", null), ddlTextSource(BASE_DDL));
+        when(metadataService.getTables(DS, "db")).thenReturn(List.of(table));
+        when(metadataService.getTableDdl(DS, "db", "t_user")).thenReturn(" ");
+        SchemaDiffReq req = req(datasourceSource(DS, "db", null), ddlTextSource(BASE_DDL));
         ValidationException ex = assertThrows(ValidationException.class, () -> diffService.diff(req));
         assertEquals("获取建表 DDL 失败: db.t_user", ex.getMessage());
     }
 
-    private DiffSourceReq datasourceSource(Long datasourceId, String schemaName, String tableName) {
+    private DiffSourceReq datasourceSource(String dsCode, String schemaName, String tableName) {
         DiffSourceReq source = new DiffSourceReq();
         source.setType(SourceType.DATASOURCE);
-        source.setDatasourceId(datasourceId);
+        source.setDsCode(dsCode);
         source.setSchemaName(schemaName);
         source.setTableName(tableName);
         return source;

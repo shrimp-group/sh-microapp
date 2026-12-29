@@ -37,6 +37,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DbviewDatasourcePermissionServiceTest {
 
+    private static final String DS = "ds_x";
+
     @Mock
     private DbviewDatasourcePermissionMapper mapper;
 
@@ -81,10 +83,10 @@ class DbviewDatasourcePermissionServiceTest {
     @Test
     void createShouldInsertWithValidLevel() {
         DbviewDatasourcePermission p = new DbviewDatasourcePermission();
-        p.setDatasourceId(1L);
+        p.setDsCode(DS);
         p.setUserCode("U1");
         p.setPermissionLevel("READ_ONLY");
-        when(mapper.selectByDatasourceIdAndUserCode(1L, "U1")).thenReturn(null);
+        when(mapper.selectByDsCodeAndUserCode(DS, "U1")).thenReturn(null);
 
         assertSame(p, service.create(p));
         verify(mapper).insert(p);
@@ -101,12 +103,12 @@ class DbviewDatasourcePermissionServiceTest {
     @Test
     void createShouldRejectDuplicate() {
         DbviewDatasourcePermission p = new DbviewDatasourcePermission();
-        p.setDatasourceId(1L);
+        p.setDsCode(DS);
         p.setUserCode("U1");
         p.setPermissionLevel("READ_ONLY");
         DbviewDatasourcePermission existing = new DbviewDatasourcePermission();
         existing.setId(88L);
-        when(mapper.selectByDatasourceIdAndUserCode(1L, "U1")).thenReturn(existing);
+        when(mapper.selectByDsCodeAndUserCode(DS, "U1")).thenReturn(existing);
 
         assertThrows(UserException.class, () -> service.create(p));
     }
@@ -115,12 +117,12 @@ class DbviewDatasourcePermissionServiceTest {
     void createShouldAllowDuplicateWhenSameId() {
         DbviewDatasourcePermission p = new DbviewDatasourcePermission();
         p.setId(5L);
-        p.setDatasourceId(1L);
+        p.setDsCode(DS);
         p.setUserCode("U1");
         p.setPermissionLevel("READ_ONLY");
         DbviewDatasourcePermission existing = new DbviewDatasourcePermission();
         existing.setId(5L);
-        when(mapper.selectByDatasourceIdAndUserCode(1L, "U1")).thenReturn(existing);
+        when(mapper.selectByDsCodeAndUserCode(DS, "U1")).thenReturn(existing);
 
         assertSame(p, service.create(p));
         verify(mapper).insert(p);
@@ -204,16 +206,16 @@ class DbviewDatasourcePermissionServiceTest {
 
     @Test
     void getPermissionLevelShouldReturnNullWhenAbsent() {
-        when(mapper.selectByDatasourceIdAndUserCode(1L, "U1")).thenReturn(null);
-        assertNull(service.getPermissionLevel(1L, "U1"));
+        when(mapper.selectByDsCodeAndUserCode(DS, "U1")).thenReturn(null);
+        assertNull(service.getPermissionLevel(DS, "U1"));
     }
 
     @Test
     void getPermissionLevelShouldMapLevel() {
         DbviewDatasourcePermission p = new DbviewDatasourcePermission();
         p.setPermissionLevel("READ_WRITE");
-        when(mapper.selectByDatasourceIdAndUserCode(1L, "U1")).thenReturn(p);
-        assertEquals(PermissionLevel.READ_WRITE, service.getPermissionLevel(1L, "U1"));
+        when(mapper.selectByDsCodeAndUserCode(DS, "U1")).thenReturn(p);
+        assertEquals(PermissionLevel.READ_WRITE, service.getPermissionLevel(DS, "U1"));
     }
 
     // ===== SQL 校验 =====
@@ -221,16 +223,16 @@ class DbviewDatasourcePermissionServiceTest {
     @Test
     void checkShouldRejectBlankUserCode() {
         ValidationException ex = assertThrows(ValidationException.class,
-            () -> service.check(1L, "select 1", false));
+            () -> service.check(DS, "select 1", false));
         assertEquals("用户未登录，无法执行SQL", ex.getMessage());
     }
 
     @Test
     void checkShouldRejectNoPermission() {
         login("U1");
-        when(mapper.selectByDatasourceIdAndUserCode(1L, "U1")).thenReturn(null);
+        when(mapper.selectByDsCodeAndUserCode(DS, "U1")).thenReturn(null);
         ValidationException ex = assertThrows(ValidationException.class,
-            () -> service.check(1L, "select 1", false));
+            () -> service.check(DS, "select 1", false));
         assertEquals("您没有该数据源的访问权限", ex.getMessage());
     }
 
@@ -239,9 +241,9 @@ class DbviewDatasourcePermissionServiceTest {
         login("U1");
         DbviewDatasourcePermission p = new DbviewDatasourcePermission();
         p.setPermissionLevel("DDL");
-        when(mapper.selectByDatasourceIdAndUserCode(1L, "U1")).thenReturn(p);
+        when(mapper.selectByDsCodeAndUserCode(DS, "U1")).thenReturn(p);
         ValidationException ex = assertThrows(ValidationException.class,
-            () -> service.check(1L, "truncate table t", true));
+            () -> service.check(DS, "truncate table t", true));
         assertEquals("不支持的SQL类型", ex.getMessage());
     }
 
@@ -250,9 +252,9 @@ class DbviewDatasourcePermissionServiceTest {
         login("U1");
         DbviewDatasourcePermission p = new DbviewDatasourcePermission();
         p.setPermissionLevel("READ_ONLY");
-        when(mapper.selectByDatasourceIdAndUserCode(1L, "U1")).thenReturn(p);
+        when(mapper.selectByDsCodeAndUserCode(DS, "U1")).thenReturn(p);
         ValidationException ex = assertThrows(ValidationException.class,
-            () -> service.check(1L, "delete from t where id=1", false));
+            () -> service.check(DS, "delete from t where id=1", false));
         assertTrue(ex.getMessage().contains("READ_ONLY"));
     }
 
@@ -261,9 +263,9 @@ class DbviewDatasourcePermissionServiceTest {
         login("U1");
         DbviewDatasourcePermission p = new DbviewDatasourcePermission();
         p.setPermissionLevel("DDL");
-        when(mapper.selectByDatasourceIdAndUserCode(1L, "U1")).thenReturn(p);
+        when(mapper.selectByDsCodeAndUserCode(DS, "U1")).thenReturn(p);
         ValidationException ex = assertThrows(ValidationException.class,
-            () -> service.check(1L, "update t set a=1", false));
+            () -> service.check(DS, "update t set a=1", false));
         assertEquals("该SQL为危险操作，请确认后执行", ex.getMessage());
     }
 
@@ -272,10 +274,10 @@ class DbviewDatasourcePermissionServiceTest {
         login("U1");
         DbviewDatasourcePermission p = new DbviewDatasourcePermission();
         p.setPermissionLevel("DDL");
-        when(mapper.selectByDatasourceIdAndUserCode(1L, "U1")).thenReturn(p);
-        service.check(1L, "update t set a=1 where id=1", true);
-        service.check(1L, "drop table t", true);
-        service.check(1L, "select 1", null);
+        when(mapper.selectByDsCodeAndUserCode(DS, "U1")).thenReturn(p);
+        service.check(DS, "update t set a=1 where id=1", true);
+        service.check(DS, "drop table t", true);
+        service.check(DS, "select 1", null);
     }
 
     // ===== 危险 SQL 判定 =====

@@ -105,7 +105,7 @@
 | `micro-fun` | 函数管理 | `/micro-fun` | 函数分类/函数定义、JS 脚本引擎执行 |
 | `micro-k8s` | K8s 管理 | `/micro-k8s` | Kubernetes 集群配置/资源查询/自定义 API、Pod 滚动日志(SSE) |
 | `micro-autotest` | 自动化测试 | `/micro-autotest` | REST 接口扫描/自动 Mock/测试执行/报告生成(MD+HTML) |
-| `micro-dbview` | 数据库管理 | `/micro-dbview` | 多数据源管理/元数据查询/SQL 分级权限执行/DDL 操作/表结构对比同步（schemadiff） |
+| `micro-dbview` | 数据库管理 | `/micro-dbview` | 元数据查询/SQL 分级权限执行/DDL 操作/表结构对比同步（schemadiff），数据源来源于 micro-ds 经 DsApi 按 ds_code 路由 |
 | `micro-report` | 报表管理 | `/micro-report` | SQL 报表定义/参数与结果字段管理/动态查询执行/Excel 导出 |
 | `micro-flowable` | 流程引擎 | `/micro-flowable` | 对接 sh-flowable-server（依赖 sh-flowable-client SDK），封装流程定义/流程实例/任务/历史等能力；抄送体系（CC 节点动作后置检测生成抄送、我的抄送分页/已读） |
 | `micro-dag` | 业务编排 | `/micro-dag` | DAG 定义/发布、分布式对等调度、失败重试、人工干预治理、节点分类（SYSTEM/DEMO/BUSINESS）、系统节点 handler 化（开始/结束/分支/定时器，定时器支持延时与 cron）、开始节点时间驱动（cron 事件驱动精确调度 + 发布刷新广播 + 低频兜底校对）、发起后即时唤醒调度、handler 显式失败语义（NodeResult.fail）、过程日志上报（NODE_LOG/log_text）、图形编排设计器（sh-dag-ui） |
@@ -252,7 +252,7 @@ public class XxxRest {
 micro-dict ← micro-form/micro-mask/micro-seq (字典选项/脱敏字典/序列号类型，数据层引用，无代码依赖)
 micro-fileos ← micro-wxmp (FileosSignApi 签名头像)、micro-material (FileosDeleteApi/FileosSignApi)
 micro-points ← micro-pay (积分支付/退款积分回退)
-micro-ds-client ← micro-ds-manager (维护端依赖运行时，数据源变更后 refresh 活跃池)
+micro-ds-client ← micro-ds-manager (维护端依赖运行时，数据源变更后 refresh 活跃池)、micro-dbview (目标库操作经 DsApi 按 ds_code 路由，dbview 不再自持数据源维护)
 micro-config-client ← micro-config-manager (维护端依赖运行时，变更后 afterCommit 仅发布信号事件，client 自查 DB 重拉快照并刷新 @Value)
 sh-flowable-client ← micro-flowable (流程引擎对接，外部工程 com.wkclz.flowable:sh-flowable-client:1.0.0-SNAPSHOT)
 ```

@@ -14,7 +14,6 @@ class BeanCopyCoverageTest {
     void shouldCoverAllBeanCopyMethods() {
         CopyCoverageTestSupport.coverAll(List.of(
             // entity
-            com.wkclz.micro.dbview.bean.entity.DbviewDatasource.class,
             com.wkclz.micro.dbview.bean.entity.DbviewDatasourcePermission.class,
             com.wkclz.micro.dbview.bean.entity.DbviewSqlHistory.class,
             // dto
@@ -30,12 +29,6 @@ class BeanCopyCoverageTest {
             com.wkclz.micro.dbview.bean.dto.TableDetail.class,
             com.wkclz.micro.dbview.bean.dto.TableInfo.class,
             // req
-            com.wkclz.micro.dbview.bean.req.DatasourceCreateReq.class,
-            com.wkclz.micro.dbview.bean.req.DatasourceInfoReq.class,
-            com.wkclz.micro.dbview.bean.req.DatasourcePageReq.class,
-            com.wkclz.micro.dbview.bean.req.DatasourceRemoveReq.class,
-            com.wkclz.micro.dbview.bean.req.DatasourceTestConnectionReq.class,
-            com.wkclz.micro.dbview.bean.req.DatasourceUpdateReq.class,
             com.wkclz.micro.dbview.bean.req.DdlReq.class,
             com.wkclz.micro.dbview.bean.req.MetadataDetailReq.class,
             com.wkclz.micro.dbview.bean.req.MetadataSchemasReq.class,
@@ -48,8 +41,6 @@ class BeanCopyCoverageTest {
             com.wkclz.micro.dbview.bean.req.SqlExecuteReq.class,
             com.wkclz.micro.dbview.bean.req.SqlHistoryPageReq.class,
             // resp
-            com.wkclz.micro.dbview.bean.resp.DatasourcePageResp.class,
-            com.wkclz.micro.dbview.bean.resp.DatasourceResp.class,
             com.wkclz.micro.dbview.bean.resp.PermissionResp.class,
             com.wkclz.micro.dbview.bean.resp.SchemaDiffResp.class,
             com.wkclz.micro.dbview.bean.resp.SqlHistoryResp.class

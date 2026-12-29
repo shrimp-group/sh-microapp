@@ -238,6 +238,22 @@ class DdlParseUtilTest {
     }
 
     @Test
+    void shouldStopColumnOptionsOnUnicodeWhitespaceTail() {
+        // 列选项遇到 trim 不裁剪的空白（U+2028）时按空白兜底终止
+        TableStructure ts = DdlParseUtil.parseTable("CREATE TABLE t (`a` int\u2028)");
+        assertEquals(1, ts.getColumns().size());
+        assertEquals("int", ts.getColumn("a").getColumnType());
+    }
+
+    @Test
+    void shouldThrowOnUnclosedBacktickColumnName() {
+        // 列名反引号未闭合触发列解析防御分支；整条 DDL 层面会先被括号匹配拦截，故直调列解析验证
+        assertThrows(Exception.class,
+            () -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                DdlParseUtil.class, "parseColumn", "`a, b int)", 1));
+    }
+
+    @Test
     void shouldStopTableOptionsOnUnicodeWhitespaceTail() {
         // trim 不裁剪 U+2028，选项解析需按空白兜底终止
         assertEquals("InnoDB", DdlParseUtil.parseTable("CREATE TABLE t (`a` int) ENGINE=InnoDB\u2028").getEngine());

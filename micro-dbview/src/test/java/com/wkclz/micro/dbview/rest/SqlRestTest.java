@@ -38,7 +38,7 @@ class SqlRestTest {
         result.setSqlType("SELECT");
         result.setTotal(3L);
         SqlExecuteRequest request = new SqlExecuteRequest();
-        request.setDatasourceId(1L);
+        request.setDsCode("ds_x");
         request.setSql("select 1");
         when(sqlService.execute(request)).thenReturn(result);
 
@@ -50,14 +50,14 @@ class SqlRestTest {
     @Test
     void historyPageShouldConvertToResp() {
         DbviewSqlHistory history = new DbviewSqlHistory();
-        history.setDatasourceId(1L);
+        history.setDsCode("ds_x");
         history.setSqlText("select 1");
         history.setSqlType("SELECT");
         when(sqlService.getHistoryPage(any(DbviewSqlHistory.class))).thenReturn(PageData.of(List.of(history), 1L));
 
         R<PageData<SqlHistoryResp>> resp = rest.historyPage(new SqlHistoryPageReq());
         assertEquals(1, resp.getData().getRecords().size());
-        assertEquals(1L, resp.getData().getRecords().get(0).getDatasourceId());
+        assertEquals("ds_x", resp.getData().getRecords().get(0).getDsCode());
         assertEquals("SELECT", resp.getData().getRecords().get(0).getSqlType());
     }
 }

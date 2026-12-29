@@ -8,10 +8,7 @@ import com.wkclz.micro.dbview.bean.dto.ColumnInfo;
 import com.wkclz.micro.dbview.bean.dto.DdlPreview;
 import com.wkclz.micro.dbview.bean.dto.DdlRequest;
 import com.wkclz.micro.dbview.bean.dto.IndexDefinition;
-import com.wkclz.micro.dbview.bean.entity.DbviewDatasource;
 import com.wkclz.micro.dbview.bean.enums.DdlType;
-import com.wkclz.micro.dbview.config.DbviewConfig;
-import com.wkclz.micro.dbview.mapper.DbviewDatasourceMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,34 +19,32 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * DDL 服务单元测试（mock JDBC 连接 + 假驱动 com.mysql.cj.jdbc.Driver，不连真库）。
- * DDL 经 CompletableFuture 异步线程真实执行，Druid testOnBorrow 校验查询由独立 validateStmt 消化。
+ * DDL 服务单元测试（mock ConnectionService + JDBC 连接，不连真库）。
+ * 连接层经 mock DbviewConnectionService.execute 拦截回调并应用到 mock 连接，模拟 DsApi 路由后执行。
  * 覆盖：8 类 DDL 生成与校验、COMMENT_COLUMN 元数据自动补全、预览、执行成功/失败与历史落库、缓存刷新
  */
 @ExtendWith(MockitoExtension.class)
 class DbviewDdlServiceTest {
 
-    @Mock
-    private DbviewDatasourceMapper datasourceMapper;
+    private static final String DS = "ds_x";
 
     @Mock
     private DbviewConnectionService connectionService;
@@ -63,16 +58,12 @@ class DbviewDdlServiceTest {
     @Mock
     private DbviewMetadataService metadataService;
 
-    @Mock
-    private DbviewConfig dbviewConfig;
-
     @InjectMocks
     private DbviewDdlService service;
 
     @AfterEach
     void tearDown() {
         IdentityContext.clear();
-        com.mysql.cj.jdbc.Driver.clear();
     }
 
     @BeforeEach
@@ -84,7 +75,7 @@ class DbviewDdlServiceTest {
 
     private DdlRequest request(DdlType ddlType) {
         DdlRequest request = new DdlRequest();
-        request.setDatasourceId(1L);
+        request.setDsCode(DS);
         request.setSchemaName("demo");
         request.setTableName("t1");
         request.setDdlType(ddlType);
@@ -105,27 +96,14 @@ class DbviewDdlServiceTest {
         return index;
     }
 
-    private void stubDatasourceFound(String username) {
-        DbviewDatasource ds = new DbviewDatasource();
-        ds.setId(1L);
-        ds.setJdbcUrl("jdbc:mockdb://127.0.0.1:3306/db");
-        ds.setUsername(username);
-        ds.setPassword("enc");
-        when(datasourceMapper.selectById(1L)).thenReturn(ds);
-        when(connectionService.decryptPassword("enc")).thenReturn("plain");
-    }
-
     /**
-     * mock 物理连接：createStatement 第一次返回 Druid 校验 Statement，第二次返回业务 Statement
+     * 拦截 execute 回调并应用到 mock 连接，模拟路由作用域内的 JDBC 执行
      */
-    private Connection jdbcConnection(Statement serviceStmt) throws SQLException {
-        Connection conn = mock(Connection.class);
-        Statement validateStmt = mock(Statement.class);
-        ResultSet validateRs = mock(ResultSet.class);
-        when(conn.createStatement()).thenReturn(validateStmt, serviceStmt);
-        when(validateStmt.executeQuery(anyString())).thenReturn(validateRs);
-        when(validateRs.next()).thenReturn(true);
-        return conn;
+    private void stubExecute(Connection conn) {
+        when(connectionService.execute(eq(DS), any())).thenAnswer(inv -> {
+            DbviewConnectionService.ThrowingFunction<Connection, Object> action = inv.getArgument(1);
+            return action.apply(conn);
+        });
     }
 
     // ===== preview：8 类 DDL 生成 =====
@@ -143,7 +121,7 @@ class DbviewDdlServiceTest {
         DdlPreview preview = service.preview(request);
         assertEquals("ALTER TABLE `demo`.`t1` ADD COLUMN `age` int NOT NULL DEFAULT '0' COMMENT '年龄' AFTER `id`",
             preview.getDdl());
-        assertEquals(1L, preview.getDatasourceId());
+        assertEquals(DS, preview.getDsCode());
         assertEquals("demo", preview.getSchemaName());
         assertEquals("t1", preview.getTableName());
     }
@@ -203,7 +181,7 @@ class DbviewDdlServiceTest {
         current.setColumnName("age");
         current.setColumnType("int unsigned");
         current.setNullable(Boolean.FALSE);
-        when(metadataService.getColumns(1L, "demo", "t1")).thenReturn(List.of(current));
+        when(metadataService.getColumns(DS, "demo", "t1")).thenReturn(List.of(current));
 
         assertEquals("ALTER TABLE `demo`.`t1` MODIFY COLUMN `age` int unsigned NOT NULL COMMENT '年龄'",
             service.preview(comment).getDdl());
@@ -339,7 +317,7 @@ class DbviewDdlServiceTest {
         col.setNullable(null);
         col.setColumnComment("年龄");
         request.setColumn(col);
-        when(metadataService.getColumns(1L, "demo", "t1")).thenReturn(List.of());
+        when(metadataService.getColumns(DS, "demo", "t1")).thenReturn(List.of());
 
         ValidationException ex = assertThrows(ValidationException.class, () -> service.preview(request));
         assertEquals("无法获取字段 age 的当前类型，请手动指定 columnType", ex.getMessage());
@@ -356,7 +334,7 @@ class DbviewDdlServiceTest {
         ColumnInfo other = new ColumnInfo();
         other.setColumnName("name");
         other.setColumnType("varchar(64)");
-        when(metadataService.getColumns(1L, "demo", "t1")).thenReturn(List.of(other));
+        when(metadataService.getColumns(DS, "demo", "t1")).thenReturn(List.of(other));
 
         ValidationException ex = assertThrows(ValidationException.class, () -> service.preview(request));
         assertEquals("无法获取字段 age 的当前类型，请手动指定 columnType", ex.getMessage());
@@ -370,7 +348,7 @@ class DbviewDdlServiceTest {
         col.setNullable(null);
         col.setColumnComment("年龄");
         request.setColumn(col);
-        when(metadataService.getColumns(1L, "demo", "t1")).thenThrow(new IllegalStateException("cache broken"));
+        when(metadataService.getColumns(DS, "demo", "t1")).thenThrow(new IllegalStateException("cache broken"));
 
         ValidationException ex = assertThrows(ValidationException.class, () -> service.preview(request));
         assertEquals("无法获取字段 age 的当前类型，请手动指定 columnType", ex.getMessage());
@@ -389,7 +367,7 @@ class DbviewDdlServiceTest {
         current.setColumnName("age");
         current.setColumnType("varchar(999)");
         current.setNullable(Boolean.TRUE);
-        when(metadataService.getColumns(1L, "demo", "t1")).thenReturn(List.of(current));
+        when(metadataService.getColumns(DS, "demo", "t1")).thenReturn(List.of(current));
 
         assertEquals("ALTER TABLE `demo`.`t1` MODIFY COLUMN `age` varchar(64) COMMENT '姓名'",
             service.preview(request).getDdl());
@@ -399,26 +377,26 @@ class DbviewDdlServiceTest {
 
     @Test
     void executeShouldRunDdlAndRefreshCache() throws SQLException {
-        stubDatasourceFound("ddl-execute");
         Statement stmt = mock(Statement.class);
-        com.mysql.cj.jdbc.Driver.provide(jdbcConnection(stmt));
+        Connection conn = mock(Connection.class);
+        when(conn.createStatement()).thenReturn(stmt);
+        stubExecute(conn);
 
         DdlRequest request = request(DdlType.ADD_COLUMN);
         request.setColumn(column());
 
         service.execute(request);
-        verify(permissionService).check(eq(1L), eq("ALTER TABLE"), eq(Boolean.TRUE));
+        verify(permissionService).check(eq(DS), eq("ALTER TABLE"), eq(Boolean.TRUE));
         verify(stmt).execute("ALTER TABLE `demo`.`t1` ADD COLUMN `age` int");
-        verify(sqlHistoryService).insertHistory(eq(1L), eq("U1"), any(), eq("ALTER"), eq(1), eq(0L), any(), isNull());
-        verify(metadataService).refreshCache(1L);
+        verify(sqlHistoryService).insertHistory(eq(DS), eq("U1"), any(), eq("ALTER"), eq(1), eq(0L), any(), isNull());
+        verify(metadataService).refreshCache(DS);
     }
 
     @Test
-    void executeShouldRecordFailureAndThrow() throws SQLException {
-        stubDatasourceFound("ddl-fail");
-        Statement stmt = mock(Statement.class);
-        doThrow(new SQLException("ddl broken")).when(stmt).execute(any());
-        com.mysql.cj.jdbc.Driver.provide(jdbcConnection(stmt));
+    void executeShouldRecordFailureAndThrow() {
+        // 模拟连接层包装异常（带 cause），失败信息取 cause message
+        when(connectionService.execute(eq(DS), any()))
+            .thenThrow(new RuntimeException("数据库操作失败: ddl broken", new SQLException("ddl broken")));
 
         DdlRequest request = request(DdlType.ADD_COLUMN);
         request.setColumn(column());
@@ -426,31 +404,30 @@ class DbviewDdlServiceTest {
         ValidationException ex = assertThrows(ValidationException.class, () -> service.execute(request));
         assertTrue(ex.getMessage().startsWith("DDL执行失败: "));
         ArgumentCaptor<String> errorCaptor = ArgumentCaptor.forClass(String.class);
-        verify(sqlHistoryService).insertHistory(eq(1L), eq("U1"), any(), eq("ALTER"), eq(0), eq(0L), any(), errorCaptor.capture());
+        verify(sqlHistoryService).insertHistory(eq(DS), eq("U1"), any(), eq("ALTER"), eq(0), eq(0L), any(), errorCaptor.capture());
         assertEquals("ddl broken", errorCaptor.getValue());
-        verify(metadataService, never()).refreshCache(1L);
+        verify(metadataService, never()).refreshCache(DS);
     }
 
     @Test
-    void executeShouldRejectWhenDatasourceAbsent() {
-        when(datasourceMapper.selectById(1L)).thenReturn(null);
-        DdlRequest request = request(DdlType.ADD_COLUMN);
-        request.setColumn(column());
-        ValidationException ex = assertThrows(ValidationException.class, () -> service.execute(request));
-        assertEquals("数据源不存在: 1", ex.getMessage());
+    void escapeSqlShouldReturnNullForNullValue() {
+        // 反射覆盖私有工具方法的 null 防御分支（正常入口均以非 null 调用）
+        assertNull(org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+            service, "escapeSql", new Object[]{null}));
     }
 
     // ===== executeDdl：预览确认后执行 DDL 字符串 =====
 
     @Test
     void executeDdlShouldCheckPermissionAndRun() throws SQLException {
-        stubDatasourceFound("ddl-string");
         Statement stmt = mock(Statement.class);
-        com.mysql.cj.jdbc.Driver.provide(jdbcConnection(stmt));
+        Connection conn = mock(Connection.class);
+        when(conn.createStatement()).thenReturn(stmt);
+        stubExecute(conn);
 
-        service.executeDdl(1L, "demo", "ALTER TABLE `demo`.`t1` ADD COLUMN `a` int", Boolean.TRUE);
-        verify(permissionService).check(eq(1L), anyString(), eq(Boolean.TRUE));
+        service.executeDdl(DS, "demo", "ALTER TABLE `demo`.`t1` ADD COLUMN `a` int", Boolean.TRUE);
+        verify(permissionService).check(eq(DS), anyString(), eq(Boolean.TRUE));
         verify(stmt).execute("ALTER TABLE `demo`.`t1` ADD COLUMN `a` int");
-        verify(metadataService).refreshCache(1L);
+        verify(metadataService).refreshCache(DS);
     }
 }

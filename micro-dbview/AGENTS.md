@@ -7,13 +7,13 @@
 | 属性 | 值 |
 |------|------|
 | API 前缀 | `/micro-dbview` |
-| 核心依赖 | sh-mybatis, sh-redis |
+| 核心依赖 | sh-mybatis, sh-redis, micro-ds-client |
 
 ## 核心能力
 
 | 功能 | 说明 |
 |------|------|
-| 数据源管理 | 多 MySQL 数据源配置 CRUD、连接测试 |
+| 数据源路由 | 数据源统一来源于 micro-ds（ds_source 单点维护），目标库操作经 DsApi 按 ds_code 路由 |
 | 元数据查询 | 数据库/表/字段/索引列表、建表 DDL 查看 |
 | SQL 执行 | 分级权限控制、危险操作检测、结果集限制、执行历史 |
 | DDL 操作 | 表单驱动的表结构变更（8 种 DDL + 预览） |
@@ -24,9 +24,8 @@
 
 | 表名 | 说明 |
 |------|------|
-| `dbview_datasource` | 数据源配置（JDBC URL、用户名、AES 加密密码） |
-| `dbview_datasource_permission` | 数据源权限映射（用户+数据源 → READ_ONLY/READ_WRITE/DDL） |
-| `dbview_sql_history` | SQL 执行历史记录 |
+| `dbview_datasource_permission` | 数据源权限映射（用户+ds_code → READ_ONLY/READ_WRITE/DDL） |
+| `dbview_sql_history` | SQL 执行历史记录（含 ds_code） |
 
 ## 权限等级
 
@@ -44,22 +43,11 @@
 | `sh.dbview.max-rows-limit` | 10000 | SQL 查询最大行数上限 |
 | `sh.dbview.sql-timeout-seconds` | 30 | SQL 执行超时时间 |
 | `sh.dbview.metadata-cache-ttl` | 300 | 元数据缓存 TTL（秒） |
-| `sh.dbview.aes-key` | — | 数据源密码加密密钥 |
 | `sh.dbview.history-retain-days` | 30 | 执行历史保留天数 |
 
 ## API 路由
 
-### 数据源管理 `/micro-dbview/datasource/*`
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| GET | /datasource/page | 分页查询 |
-| GET | /datasource/info | 详情 |
-| POST | /datasource/create | 新增 |
-| POST | /datasource/update | 更新 |
-| POST | /datasource/remove | 删除 |
-| GET | /datasource/options | 选项列表 |
-| POST | /datasource/test-connection | 测试连接 |
+数据源下拉选项与数据源维护统一使用 micro-ds 维护端（`GET /micro-ds/source/options`、`/micro-ds/source/*`），dbview 不提供 /datasource/* 端点。
 
 ### 权限管理 `/micro-dbview/permission/*`
 
@@ -118,11 +106,11 @@
 用户通过以下步骤完成表结构浏览与变更：
 
 ```
-步骤 1：选择数据源 → GET /datasource/options
-步骤 2：浏览表列表 → GET /metadata/tables?datasourceId=1
-步骤 3：查看表详情 → GET /metadata/table-detail?datasourceId=1&tableName=xxx
-步骤 4：查看建表语句 → GET /metadata/table-ddl?datasourceId=1&tableName=xxx
-步骤 5：查看字段详情 → GET /metadata/columns?datasourceId=1&tableName=xxx
+步骤 1：选择数据源 → GET /micro-ds/source/options（micro-ds 维护端）
+步骤 2：浏览表列表 → GET /metadata/tables?dsCode=ds_x
+步骤 3：查看表详情 → GET /metadata/table-detail?dsCode=ds_x&tableName=xxx
+步骤 4：查看建表语句 → GET /metadata/table-ddl?dsCode=ds_x&tableName=xxx
+步骤 5：查看字段详情 → GET /metadata/columns?dsCode=ds_x&tableName=xxx
 步骤 6：调整字段 → POST /ddl/preview 生成 DDL 预览
 步骤 7：执行变更 → POST /ddl/execute-ddl 执行确认后的 DDL
 ```
@@ -131,13 +119,18 @@
 
 **COMMENT_COLUMN 自动补全**：修改字段注释时，若未提供 columnType，后端自动从元数据获取当前字段类型和 nullable 属性，生成完整 MODIFY COLUMN 语句。
 
-## 目标库直连说明
+## 目标库路由说明
 
-对目标库的全部操作经 sh-mybatis `DataSourceInfo.getConnect()` 独立静态 Druid 连接池直连（按 url+user+password 建池，非 MyBatis 路由数据源）；连接池随配置变更按新 key 重建。
+对目标库的全部操作统一经 micro-ds `DsApi` 路由：`DbviewConnectionService.execute(dsCode, action)` 内以 `dsApi.use(dsCode, ...)` 包裹，连接取自 `@Primary` 路由数据源（DynamicRoutingDataSource），在路由作用域内使用并归还。连接池懒建/空闲回收/变更刷新由 micro-ds 池管理负责；只读数据源由 ds 会话级只读（MySQL `transaction_read_only=1`）兜底拒绝写操作，dbview 自身权限分级仍先行校验。dbview 自身 Mapper（dbview_* 表）不经 use 包裹，按 ds 默认行为路由主库。
+
+## 部署与迁移
+
+- 部署前置：宿主主库需已建 `ds_source` 表（见 micro-ds-client/docs/ddl.sql），数据源在 micro-ds 维护端录入
+- 存量迁移：原 dbview_datasource 配置与授权关系不自动迁移，执行 [docs/ddl.sql](docs/ddl.sql) 完成表结构切换后，在 ds 维护端重新录入数据源并按新 ds_code 重新授权
 
 ## 安全设计
 
-- 密码 AES 加密存储（`sh.dbview.aes-key` 配置密钥）
+- 密码由 micro-ds 托管（`micro-ds.aes-key` 加密，`ENC(...)` 密文存 ds_source），dbview 不持有密码
 - SQL 执行权限分级控制
 - 危险 SQL 检测（UPDATE/DELETE 无 WHERE、DROP TABLE、TRUNCATE）
 - 结果集行数限制（默认 1000，上限 10000）

@@ -31,7 +31,7 @@ class DdlRestTest {
 
     private DdlRequest request() {
         DdlRequest request = new DdlRequest();
-        request.setDatasourceId(1L);
+        request.setDsCode("ds_x");
         request.setTableName("t1");
         return request;
     }
@@ -105,12 +105,12 @@ class DdlRestTest {
     @Test
     void executeDdlShouldForwardParams() {
         DdlExecuteRequest request = new DdlExecuteRequest();
-        request.setDatasourceId(1L);
+        request.setDsCode("ds_x");
         request.setSchemaName("demo");
         request.setDdl("ALTER TABLE `demo`.`t1` ADD COLUMN `a` int");
         request.setConfirmDangerous(Boolean.TRUE);
 
         assertEquals(R.ok().getCode(), rest.executeDdl(request).getCode());
-        verify(ddlService).executeDdl(1L, "demo", "ALTER TABLE `demo`.`t1` ADD COLUMN `a` int", Boolean.TRUE);
+        verify(ddlService).executeDdl("ds_x", "demo", "ALTER TABLE `demo`.`t1` ADD COLUMN `a` int", Boolean.TRUE);
     }
 }

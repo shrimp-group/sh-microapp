@@ -37,7 +37,7 @@ class PermissionRestTest {
     private DbviewDatasourcePermission entity() {
         DbviewDatasourcePermission entity = new DbviewDatasourcePermission();
         entity.setId(1L);
-        entity.setDatasourceId(2L);
+        entity.setDsCode("ds_x");
         entity.setUserCode("U1");
         entity.setPermissionLevel("READ_ONLY");
         return entity;
@@ -57,7 +57,7 @@ class PermissionRestTest {
     void createShouldForwardAndConvert() {
         when(permissionService.create(any(DbviewDatasourcePermission.class))).thenAnswer(inv -> inv.getArgument(0));
         PermissionCreateReq req = new PermissionCreateReq();
-        req.setDatasourceId(2L);
+        req.setDsCode("ds_x");
         req.setUserCode("U1");
         req.setPermissionLevel("READ_ONLY");
 
@@ -71,7 +71,7 @@ class PermissionRestTest {
         when(permissionService.update(any(DbviewDatasourcePermission.class))).thenAnswer(inv -> inv.getArgument(0));
         PermissionUpdateReq req = new PermissionUpdateReq();
         req.setId(1L);
-        req.setDatasourceId(2L);
+        req.setDsCode("ds_x");
         req.setUserCode("U1");
         req.setPermissionLevel("DDL");
 

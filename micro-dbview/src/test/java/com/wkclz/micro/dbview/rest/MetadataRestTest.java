@@ -28,6 +28,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class MetadataRestTest {
 
+    private static final String DS = "ds_x";
+
     @Mock
     private DbviewMetadataService metadataService;
 
@@ -36,17 +38,17 @@ class MetadataRestTest {
 
     private MetadataDetailReq detailReq() {
         MetadataDetailReq req = new MetadataDetailReq();
-        req.setDatasourceId(1L);
+        req.setDsCode(DS);
         req.setSchemaName("demo");
         req.setTableName("t1");
         return req;
     }
 
     @Test
-    void schemasShouldForwardDatasourceId() {
-        when(metadataService.getSchemas(1L)).thenReturn(List.of("demo"));
+    void schemasShouldForwardDsCode() {
+        when(metadataService.getSchemas(DS)).thenReturn(List.of("demo"));
         MetadataSchemasReq req = new MetadataSchemasReq();
-        req.setDatasourceId(1L);
+        req.setDsCode(DS);
         assertEquals(List.of("demo"), rest.schemas(req).getData());
     }
 
@@ -54,9 +56,9 @@ class MetadataRestTest {
     void tablesShouldForwardParams() {
         TableInfo table = new TableInfo();
         table.setTableName("t1");
-        when(metadataService.getTables(1L, "demo")).thenReturn(List.of(table));
+        when(metadataService.getTables(DS, "demo")).thenReturn(List.of(table));
         MetadataTablesReq req = new MetadataTablesReq();
-        req.setDatasourceId(1L);
+        req.setDsCode(DS);
         req.setSchemaName("demo");
         assertEquals(1, rest.tables(req).getData().size());
     }
@@ -65,7 +67,7 @@ class MetadataRestTest {
     void tableDetailShouldForwardParams() {
         TableDetail detail = new TableDetail();
         detail.setDdl("CREATE TABLE t1");
-        when(metadataService.getTableDetail(1L, "demo", "t1")).thenReturn(detail);
+        when(metadataService.getTableDetail(DS, "demo", "t1")).thenReturn(detail);
         assertEquals("CREATE TABLE t1", rest.tableDetail(detailReq()).getData().getDdl());
     }
 
@@ -73,7 +75,7 @@ class MetadataRestTest {
     void columnsShouldForwardParams() {
         ColumnInfo column = new ColumnInfo();
         column.setColumnName("id");
-        when(metadataService.getColumns(1L, "demo", "t1")).thenReturn(List.of(column));
+        when(metadataService.getColumns(DS, "demo", "t1")).thenReturn(List.of(column));
         assertEquals(1, rest.columns(detailReq()).getData().size());
     }
 
@@ -81,19 +83,19 @@ class MetadataRestTest {
     void indexesShouldForwardParams() {
         IndexInfo index = new IndexInfo();
         index.setIndexName("PRIMARY");
-        when(metadataService.getIndexes(1L, "demo", "t1")).thenReturn(List.of(index));
+        when(metadataService.getIndexes(DS, "demo", "t1")).thenReturn(List.of(index));
         assertEquals(1, rest.indexes(detailReq()).getData().size());
     }
 
     @Test
     void tableDdlShouldForwardParams() {
-        when(metadataService.getTableDdl(1L, "demo", "t1")).thenReturn("DDL");
+        when(metadataService.getTableDdl(DS, "demo", "t1")).thenReturn("DDL");
         assertEquals("DDL", rest.tableDdl(detailReq()).getData());
     }
 
     @Test
-    void refreshCacheShouldForwardDatasourceId() {
-        assertTrue(rest.refreshCache(7L).getCode() == R.ok().getCode());
-        verify(metadataService).refreshCache(7L);
+    void refreshCacheShouldForwardDsCode() {
+        assertTrue(rest.refreshCache("ds_r").getCode() == R.ok().getCode());
+        verify(metadataService).refreshCache("ds_r");
     }
 }
