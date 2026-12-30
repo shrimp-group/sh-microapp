@@ -2,18 +2,14 @@ package com.wkclz.micro.form.rest;
 
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.base.R;
-import com.wkclz.micro.form.bean.dto.MdmFormDto;
-import com.wkclz.micro.form.bean.entity.MdmFormItem;
-import com.wkclz.micro.form.bean.req.MdmFormCreateReq;
-import com.wkclz.micro.form.bean.req.MdmFormInfoReq;
-import com.wkclz.micro.form.bean.req.MdmFormPageReq;
-import com.wkclz.micro.form.bean.req.MdmFormUpdateReq;
-import com.wkclz.micro.form.bean.resp.MdmFormPageResp;
-import com.wkclz.micro.form.bean.resp.MdmFormResp;
+import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.req.FormCreateReq;
+import com.wkclz.micro.form.bean.req.FormInfoReq;
+import com.wkclz.micro.form.bean.req.FormPageReq;
+import com.wkclz.micro.form.bean.req.FormUpdateReq;
+import com.wkclz.micro.form.bean.resp.FormResp;
 import com.wkclz.micro.form.cache.FormCache;
-import com.wkclz.micro.form.service.FormTableInfoService;
-import com.wkclz.micro.form.service.MdmFormService;
-import com.wkclz.mybatis.bean.ColumnQuery;
+import com.wkclz.micro.form.service.FormService;
 import com.wkclz.web.bean.RemoveReq;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,8 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 表单管理 REST 单元测试：分页/详情/创建/修改/删除/数据库字段
- * 覆盖 parmCheck 的输入项默认值填充（clearable/sort/formCode）
+ * 表单管理 REST 单元测试：分页/详情/创建/修改/删除，及缓存广播时机（update/remove 刷新、create 不刷新）
  */
 @ExtendWith(MockitoExtension.class)
 class FormRestTest {
@@ -40,152 +35,77 @@ class FormRestTest {
     @Mock
     private FormCache formCache;
     @Mock
-    private MdmFormService mdmFormService;
-    @Mock
-    private FormTableInfoService formTableInfoService;
+    private FormService formService;
 
     @InjectMocks
     private FormRest formRest;
 
-    private PageData<MdmFormDto> oneFormPage() {
-        MdmFormDto dto = new MdmFormDto();
-        dto.setFormCode("F1");
-        return PageData.of(List.of(dto), 1L);
+    private Form form(String formCode) {
+        Form form = new Form();
+        form.setId(1L);
+        form.setFormCode(formCode);
+        form.setFormName("表单");
+        form.setCurrentVersion(0);
+        return form;
     }
 
     @Test
-    void mdmFormPageShouldConvertToResp() {
-        when(mdmFormService.getFormPage(any(MdmFormDto.class))).thenReturn(oneFormPage());
+    void formPageShouldConvertToResp() {
+        when(formService.getFormPage(any(Form.class))).thenReturn(PageData.of(List.of(form("F1")), 1L));
 
-        R<PageData<MdmFormPageResp>> result = formRest.mdmFormPage(new MdmFormPageReq());
+        R<PageData<FormResp>> result = formRest.formPage(new FormPageReq());
 
         assertEquals(1, result.getData().getRecords().size());
         assertEquals("F1", result.getData().getRecords().get(0).getFormCode());
     }
 
     @Test
-    void mdmFormInfoShouldConvertWithItems() {
-        MdmFormDto dto = new MdmFormDto();
-        dto.setFormCode("F1");
-        MdmFormItem item = new MdmFormItem();
-        item.setItemCode("I1");
-        dto.setItems(List.of(item));
-        when(mdmFormService.getFormInfo(any(com.wkclz.micro.form.bean.entity.MdmForm.class))).thenReturn(dto);
+    void formInfoShouldReturnResp() {
+        when(formService.getFormInfo(1L)).thenReturn(form("F1"));
 
-        MdmFormInfoReq req = new MdmFormInfoReq();
+        FormInfoReq req = new FormInfoReq();
         req.setId(1L);
-        R<MdmFormResp> result = formRest.mdmFormInfo(req);
+        R<FormResp> result = formRest.formInfo(req);
 
         assertEquals("F1", result.getData().getFormCode());
-        assertEquals("I1", result.getData().getItems().get(0).getItemCode());
     }
 
     @Test
-    void mdmFormInfoShouldConvertWhenItemsAbsent() {
-        MdmFormDto dto = new MdmFormDto();
-        dto.setFormCode("F1");
-        when(mdmFormService.getFormInfo(any(com.wkclz.micro.form.bean.entity.MdmForm.class))).thenReturn(dto);
+    void formCreateShouldNotClearCache() {
+        when(formService.create(any(Form.class))).thenReturn(form("F1"));
 
-        MdmFormInfoReq req = new MdmFormInfoReq();
-        req.setId(1L);
-        R<MdmFormResp> result = formRest.mdmFormInfo(req);
+        FormCreateReq req = new FormCreateReq();
+        req.setFormCode("F1");
+        req.setFormName("表单");
+        R<FormResp> result = formRest.formCreate(req);
 
-        assertEquals("F1", result.getData().getFormCode());
+        assertNotNull(result.getData());
         verify(formCache, never()).clearCache();
     }
 
     @Test
-    void mdmFormCreateShouldFillItemDefaultsAndClearCache() {
-        when(mdmFormService.create(any(MdmFormDto.class))).thenReturn(new com.wkclz.micro.form.bean.entity.MdmForm());
+    void formUpdateShouldClearCache() {
+        when(formService.update(any(Form.class))).thenReturn(form("F1"));
 
-        MdmFormCreateReq.MdmFormItemReq itemReq = new MdmFormCreateReq.MdmFormItemReq();
-        MdmFormCreateReq req = new MdmFormCreateReq();
-        req.setFormCode("F1");
-        req.setItems(List.of(itemReq));
-
-        R<MdmFormResp> result = formRest.mdmFormCreate(req);
-
-        assertNotNull(result.getData());
-        verify(formCache).clearCache();
-        // parmCheck 默认值：捕获入参断言
-        org.mockito.ArgumentCaptor<MdmFormDto> captor = org.mockito.ArgumentCaptor.forClass(MdmFormDto.class);
-        verify(mdmFormService).create(captor.capture());
-        MdmFormDto passed = captor.getValue();
-        assertEquals("F1", passed.getItems().get(0).getFormCode());
-        assertEquals(1, passed.getItems().get(0).getClearable());
-        assertEquals(99, passed.getItems().get(0).getSort());
-    }
-
-    @Test
-    void mdmFormCreateShouldKeepExistingItemDefaults() {
-        when(mdmFormService.create(any(MdmFormDto.class))).thenReturn(new com.wkclz.micro.form.bean.entity.MdmForm());
-
-        MdmFormCreateReq.MdmFormItemReq itemReq = new MdmFormCreateReq.MdmFormItemReq();
-        itemReq.setClearable(0);
-        itemReq.setSort(1);
-        MdmFormCreateReq req = new MdmFormCreateReq();
-        req.setFormCode("F1");
-        req.setItems(List.of(itemReq));
-
-        formRest.mdmFormCreate(req);
-
-        org.mockito.ArgumentCaptor<MdmFormDto> captor = org.mockito.ArgumentCaptor.forClass(MdmFormDto.class);
-        verify(mdmFormService).create(captor.capture());
-        assertEquals(0, captor.getValue().getItems().get(0).getClearable());
-        assertEquals(1, captor.getValue().getItems().get(0).getSort());
-    }
-
-    @Test
-    void mdmFormUpdateShouldClearFormCodeAndClearCache() {
-        when(mdmFormService.update(any(MdmFormDto.class))).thenReturn(new com.wkclz.micro.form.bean.entity.MdmForm());
-
-        MdmFormUpdateReq.MdmFormItemReq itemReq = new MdmFormUpdateReq.MdmFormItemReq();
-        itemReq.setClearable(0);
-        itemReq.setSort(1);
-        MdmFormUpdateReq req = new MdmFormUpdateReq();
+        FormUpdateReq req = new FormUpdateReq();
         req.setId(1L);
-        req.setFormCode("FOLD");
-        req.setItems(List.of(itemReq));
+        req.setFormName("新名称");
+        R<FormResp> result = formRest.formUpdate(req);
 
-        formRest.mdmFormUpdate(req);
-
-        org.mockito.ArgumentCaptor<MdmFormDto> captor = org.mockito.ArgumentCaptor.forClass(MdmFormDto.class);
-        verify(mdmFormService).update(captor.capture());
-        // 修改接口不允许改编码
-        assertEquals(null, captor.getValue().getFormCode());
-        assertEquals(1, captor.getValue().getItems().size());
+        assertEquals("F1", result.getData().getFormCode());
         verify(formCache).clearCache();
     }
 
     @Test
-    void mdmFormCreateShouldPropagateNullReq() {
-        // 请求体为空时 BeanUtil.cp 返回 null，parmCheck 空分支直接通过并透传至服务层
-        R<MdmFormResp> result = formRest.mdmFormCreate(null);
+    void formRemoveShouldClearCache() {
+        when(formService.remove(1L)).thenReturn(1);
 
-        assertNotNull(result);
-        verify(mdmFormService).create(null);
-        verify(formCache).clearCache();
-    }
-
-    @Test
-    void mdmFormRemoveShouldClearCache() {
         RemoveReq req = new RemoveReq();
         req.setId(1L);
-
-        R<Integer> result = formRest.mdmFormRemove(req);
+        R<Integer> result = formRest.formRemove(req);
 
         assertEquals(1, result.getData());
-        verify(mdmFormService).customRemove(any(com.wkclz.micro.form.bean.entity.MdmForm.class));
         verify(formCache).clearCache();
-    }
-
-    @Test
-    void formDbColumnsShouldDelegate() {
-        when(formTableInfoService.getColumnInfos()).thenReturn(List.of(new ColumnQuery()));
-
-        R<List<ColumnQuery>> result = formRest.formDbColumns();
-
-        assertEquals(1, result.getData().size());
     }
 
 }

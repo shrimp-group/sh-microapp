@@ -2,32 +2,31 @@ package com.wkclz.micro.form.rest;
 
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.base.R;
+import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.req.FormCreateReq;
+import com.wkclz.micro.form.bean.req.FormInfoReq;
+import com.wkclz.micro.form.bean.req.FormPageReq;
+import com.wkclz.micro.form.bean.req.FormUpdateReq;
+import com.wkclz.micro.form.bean.resp.FormResp;
 import com.wkclz.micro.form.cache.FormCache;
-import com.wkclz.micro.form.bean.dto.MdmFormDto;
-import com.wkclz.micro.form.bean.entity.MdmForm;
-import com.wkclz.micro.form.bean.entity.MdmFormItem;
-import com.wkclz.micro.form.bean.req.MdmFormCreateReq;
-import com.wkclz.micro.form.bean.req.MdmFormInfoReq;
-import com.wkclz.micro.form.bean.req.MdmFormPageReq;
-import com.wkclz.micro.form.bean.req.MdmFormUpdateReq;
-import com.wkclz.micro.form.bean.resp.MdmFormPageResp;
-import com.wkclz.micro.form.bean.resp.MdmFormResp;
-import com.wkclz.micro.form.service.FormTableInfoService;
-import com.wkclz.micro.form.service.MdmFormService;
-import com.wkclz.mybatis.bean.ColumnQuery;
+import com.wkclz.micro.form.service.FormService;
 import com.wkclz.tool.utils.BeanUtil;
 import com.wkclz.web.bean.RemoveReq;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.collections4.CollectionUtils;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
-
+/**
+ * 表单管理：CRUD + 启停
+ */
 @Tag(name = "1.表单管理", description = "表单管理接口")
 @Slf4j
 @Validated
@@ -35,106 +34,55 @@ import java.util.List;
 @RequestMapping(Route.PREFIX)
 public class FormRest {
 
-    @Autowired
+    @Resource
     private FormCache formCache;
-    @Autowired
-    private MdmFormService mdmFormService;
-    @Autowired
-    private FormTableInfoService formTableInfoService;
+    @Resource
+    private FormService formService;
 
     @Operation(summary = "1.表单-分页查询", description = "根据条件分页查询表单列表")
     @GetMapping(Route.FORM_PAGE)
-    public R<PageData<MdmFormPageResp>> mdmFormPage(@Valid MdmFormPageReq req) {
+    public R<PageData<FormResp>> formPage(@Valid FormPageReq req) {
         log.info("表单分页查询, req={}", req);
-        MdmFormDto dto = BeanUtil.cp(req, MdmFormDto.class);
-        PageData<MdmFormDto> page = mdmFormService.getFormPage(dto);
-        PageData<MdmFormPageResp> newPage = page.convert(MdmFormPageResp.class);
+        Form query = BeanUtil.cp(req, Form.class);
+        PageData<Form> page = formService.getFormPage(query);
+        PageData<FormResp> newPage = page.convert(FormResp.class);
         return R.ok(newPage);
     }
 
     @Operation(summary = "2.表单-详情", description = "根据ID查询表单详情")
     @GetMapping(Route.FORM_INFO)
-    public R<MdmFormResp> mdmFormInfo(@Valid MdmFormInfoReq req) {
+    public R<FormResp> formInfo(@Valid FormInfoReq req) {
         log.info("表单详情查询, req={}", req);
-        MdmForm entity = new MdmForm();
-        entity.setId(req.getId());
-        MdmFormDto dto = mdmFormService.getFormInfo(entity);
-        MdmFormResp resp = BeanUtil.cp(dto, MdmFormResp.class);
-        if (dto.getItems() != null) {
-            List<MdmFormResp.MdmFormItemResp> itemResps = BeanUtil.cp(dto.getItems(), MdmFormResp.MdmFormItemResp.class);
-            resp.setItems(itemResps);
-        }
-        return R.ok(resp);
+        Form form = formService.getFormInfo(req.getId());
+        return R.ok(BeanUtil.cp(form, FormResp.class));
     }
 
-    @Operation(summary = "3.表单-创建", description = "新增表单")
+    @Operation(summary = "3.表单-创建", description = "新增表单，自动创建 v1 草稿版本")
     @PostMapping(Route.FORM_CREATE)
-    public R<MdmFormResp> mdmFormCreate(@RequestBody MdmFormCreateReq req) {
+    public R<FormResp> formCreate(@RequestBody FormCreateReq req) {
         log.info("表单创建, req={}", req);
-        MdmFormDto dto = BeanUtil.cp(req, MdmFormDto.class);
-        // BeanUtil.cp 浅拷贝不转换嵌套列表，items 需显式逐项拷贝
-        if (dto != null && CollectionUtils.isNotEmpty(req.getItems())) {
-            dto.setItems(BeanUtil.cp(req.getItems(), MdmFormItem.class));
-        }
-        parmCheck(dto);
-        MdmForm entity = mdmFormService.create(dto);
-        formCache.clearCache();
-        MdmFormResp resp = BeanUtil.cp(entity, MdmFormResp.class);
-        return R.ok(resp);
+        Form form = BeanUtil.cp(req, Form.class);
+        form = formService.create(form);
+        return R.ok(BeanUtil.cp(form, FormResp.class));
     }
 
-    @Operation(summary = "4.表单-修改", description = "修改表单")
+    @Operation(summary = "4.表单-修改", description = "修改表单（改名/启停，表单编码不可变更），变更后广播缓存刷新")
     @PostMapping(Route.FORM_UPDATE)
-    public R<MdmFormResp> mdmFormUpdate(@RequestBody MdmFormUpdateReq req) {
+    public R<FormResp> formUpdate(@RequestBody FormUpdateReq req) {
         log.info("表单修改, req={}", req);
-        MdmFormDto dto = BeanUtil.cp(req, MdmFormDto.class);
-        dto.setFormCode(null);
-        // BeanUtil.cp 浅拷贝不转换嵌套列表，items 需显式逐项拷贝
-        if (CollectionUtils.isNotEmpty(req.getItems())) {
-            dto.setItems(BeanUtil.cp(req.getItems(), MdmFormItem.class));
-        }
-        parmCheck(dto);
-        MdmForm entity = mdmFormService.update(dto);
+        Form param = BeanUtil.cp(req, Form.class);
+        Form form = formService.update(param);
         formCache.clearCache();
-        MdmFormResp resp = BeanUtil.cp(entity, MdmFormResp.class);
-        return R.ok(resp);
+        return R.ok(BeanUtil.cp(form, FormResp.class));
     }
 
-    @Operation(summary = "5.表单-删除", description = "删除表单")
+    @Operation(summary = "5.表单-删除", description = "删除表单（存在数据实例时拒绝），级联删除字段集与全部版本")
     @PostMapping(Route.FORM_REMOVE)
-    public R<Integer> mdmFormRemove(@Valid @RequestBody RemoveReq req) {
+    public R<Integer> formRemove(@RequestBody RemoveReq req) {
         log.info("表单删除, req={}", req);
-        MdmForm entity = new MdmForm();
-        entity.setId(req.getId());
-        mdmFormService.customRemove(entity);
+        Integer removed = formService.remove(req.getId());
         formCache.clearCache();
-        return R.ok(1);
+        return R.ok(removed);
     }
 
-    @Operation(summary = "7.表单-数据库字段", description = "获取表单输入项数据库字段信息")
-    @GetMapping(Route.FORM_DB_COLUMNS)
-    public R<List<ColumnQuery>> formDbColumns() {
-        log.info("查询表单数据库字段信息");
-        List<ColumnQuery> infos = formTableInfoService.getColumnInfos();
-        return R.ok(infos);
-    }
-
-    private static void parmCheck(MdmFormDto dto) {
-        if (dto == null) {
-            return;
-        }
-        List<MdmFormItem> items = dto.getItems();
-        if (CollectionUtils.isEmpty(items)) {
-            return;
-        }
-        for (MdmFormItem item : items) {
-            item.setFormCode(dto.getFormCode());
-            if (item.getClearable() == null) {
-                item.setClearable(1);
-            }
-            if (item.getSort() == null) {
-                item.setSort(99);
-            }
-        }
-    }
 }

@@ -1,112 +1,76 @@
 package com.wkclz.micro.form.bean;
 
-import com.wkclz.micro.form.bean.dto.MdmFormItemDto;
-import com.wkclz.micro.form.bean.dto.MdmFormDto;
-import com.wkclz.micro.form.bean.dto.MdmFormRuleDto;
-import com.wkclz.micro.form.bean.dto.MdmFormRuleFieldDto;
-import com.wkclz.micro.form.bean.dto.MdmFormRuleFieldValidatorDto;
-import com.wkclz.micro.form.bean.dto.MdmFormRuleValidatorTemplateDto;
-import com.wkclz.micro.form.bean.entity.MdmForm;
-import com.wkclz.micro.form.bean.entity.MdmFormItem;
-import com.wkclz.micro.form.bean.entity.MdmFormRule;
-import com.wkclz.micro.form.bean.entity.MdmFormRuleField;
-import com.wkclz.micro.form.bean.entity.MdmFormRuleFieldValidator;
-import com.wkclz.micro.form.bean.entity.MdmFormRuleValidatorTemplate;
-import com.wkclz.micro.form.bean.enums.ValidatorTypeEnum;
-import com.wkclz.micro.form.bean.req.CommonFormInfoReq;
-import com.wkclz.micro.form.bean.req.CommonFormListReq;
-import com.wkclz.micro.form.bean.req.CommonFormRuleReq;
-import com.wkclz.micro.form.bean.req.MdmFormCreateReq;
-import com.wkclz.micro.form.bean.req.MdmFormInfoReq;
-import com.wkclz.micro.form.bean.req.MdmFormPageReq;
-import com.wkclz.micro.form.bean.req.MdmFormRuleCreateReq;
-import com.wkclz.micro.form.bean.req.MdmFormRuleInfoReq;
-import com.wkclz.micro.form.bean.req.MdmFormRulePageReq;
-import com.wkclz.micro.form.bean.req.MdmFormRuleUpdateReq;
-import com.wkclz.micro.form.bean.req.MdmFormRuleValidatorCreateReq;
-import com.wkclz.micro.form.bean.req.MdmFormRuleValidatorInfoReq;
-import com.wkclz.micro.form.bean.req.MdmFormRuleValidatorPageReq;
-import com.wkclz.micro.form.bean.req.MdmFormRuleValidatorTemplateCreateReq;
-import com.wkclz.micro.form.bean.req.MdmFormRuleValidatorTemplateInfoReq;
-import com.wkclz.micro.form.bean.req.MdmFormRuleValidatorTemplatePageReq;
-import com.wkclz.micro.form.bean.req.MdmFormRuleValidatorTemplateUpdateReq;
-import com.wkclz.micro.form.bean.req.MdmFormUpdateReq;
-import com.wkclz.micro.form.bean.resp.CommonFormResp;
-import com.wkclz.micro.form.bean.resp.CommonFormRuleResp;
-import com.wkclz.micro.form.bean.resp.MdmFormPageResp;
-import com.wkclz.micro.form.bean.resp.MdmFormResp;
-import com.wkclz.micro.form.bean.resp.MdmFormRuleResp;
-import com.wkclz.micro.form.bean.resp.MdmFormRuleValidatorResp;
-import com.wkclz.micro.form.bean.resp.MdmFormRuleValidatorTemplateResp;
+import com.wkclz.core.base.BaseEntity;
+import com.wkclz.micro.form.bean.dto.FormCacheDto;
+import com.wkclz.micro.form.bean.dto.FormDataDto;
+import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.entity.FormData;
+import com.wkclz.micro.form.bean.entity.FormField;
+import com.wkclz.micro.form.bean.entity.FormVersion;
+import com.wkclz.micro.form.bean.req.CommonFormDetailReq;
+import com.wkclz.micro.form.bean.req.CommonFormPageReq;
+import com.wkclz.micro.form.bean.req.DataPageReq;
+import com.wkclz.micro.form.bean.req.DataSubmitReq;
+import com.wkclz.micro.form.bean.req.FieldListReq;
+import com.wkclz.micro.form.bean.req.FieldSaveReq;
+import com.wkclz.micro.form.bean.req.FormCreateReq;
+import com.wkclz.micro.form.bean.req.FormInfoReq;
+import com.wkclz.micro.form.bean.req.FormPageReq;
+import com.wkclz.micro.form.bean.req.FormUpdateReq;
+import com.wkclz.micro.form.bean.req.VersionCreateReq;
+import com.wkclz.micro.form.bean.req.VersionPageReq;
+import com.wkclz.micro.form.bean.resp.CommonFormDetailResp;
+import com.wkclz.micro.form.bean.resp.DataInfoResp;
+import com.wkclz.micro.form.bean.resp.FormResp;
+import com.wkclz.micro.form.bean.resp.VersionResp;
 import com.wkclz.micro.testsupport.CopyCoverageTestSupport;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Method;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * bean 包全量覆盖测试：
- * 实体手写 copy/copyIfNotNull 由 CopyCoverageTestSupport.coverAll 断言字段一致性；
- * null 入参分支与 Dto 的 entity→Dto 单参 copy（签名不匹配 support 自动发现）在此补充覆盖
+ * 实体拷贝统一使用 BaseEntity 内置泛型 copy/copyIfNotNull（不再手写，免冗余维护），
+ * 本测试覆盖 BaseEntity 泛型拷贝对新实体的可用性与 null 语义，并对全部 bean 类型做实例化检查
  */
 class BeanCopyCoverageTest {
 
     /**
-     * bean 包下全部类（entity/dto/enums/req/resp，含嵌套类），供 coverAll 空遍历与拷贝断言使用
+     * bean 包下全部类（entity/dto/req/resp），供 coverAll 空遍历与实例化检查使用
      */
     private static List<Class<?>> allBeanClasses() {
         return List.of(
                 // entity
-                MdmForm.class,
-                MdmFormItem.class,
-                MdmFormRule.class,
-                MdmFormRuleField.class,
-                MdmFormRuleFieldValidator.class,
-                MdmFormRuleValidatorTemplate.class,
+                Form.class,
+                FormVersion.class,
+                FormField.class,
+                FormData.class,
                 // dto
-                MdmFormDto.class,
-                MdmFormItemDto.class,
-                MdmFormRuleDto.class,
-                MdmFormRuleFieldDto.class,
-                MdmFormRuleFieldValidatorDto.class,
-                MdmFormRuleValidatorTemplateDto.class,
-                // enums
-                ValidatorTypeEnum.class,
+                FormCacheDto.class,
+                FormDataDto.class,
                 // req
-                CommonFormInfoReq.class,
-                CommonFormListReq.class,
-                CommonFormRuleReq.class,
-                MdmFormCreateReq.class,
-                MdmFormCreateReq.MdmFormItemReq.class,
-                MdmFormInfoReq.class,
-                MdmFormPageReq.class,
-                MdmFormRuleCreateReq.class,
-                MdmFormRuleInfoReq.class,
-                MdmFormRulePageReq.class,
-                MdmFormRuleUpdateReq.class,
-                MdmFormRuleValidatorCreateReq.class,
-                MdmFormRuleValidatorInfoReq.class,
-                MdmFormRuleValidatorPageReq.class,
-                MdmFormRuleValidatorTemplateCreateReq.class,
-                MdmFormRuleValidatorTemplateInfoReq.class,
-                MdmFormRuleValidatorTemplatePageReq.class,
-                MdmFormRuleValidatorTemplateUpdateReq.class,
-                MdmFormUpdateReq.class,
-                MdmFormUpdateReq.MdmFormItemReq.class,
+                CommonFormDetailReq.class,
+                CommonFormPageReq.class,
+                DataPageReq.class,
+                DataSubmitReq.class,
+                FieldListReq.class,
+                FieldSaveReq.class,
+                FormCreateReq.class,
+                FormInfoReq.class,
+                FormPageReq.class,
+                FormUpdateReq.class,
+                VersionCreateReq.class,
+                VersionPageReq.class,
                 // resp
-                CommonFormResp.class,
-                CommonFormRuleResp.class,
-                MdmFormPageResp.class,
-                MdmFormResp.class,
-                MdmFormResp.MdmFormItemResp.class,
-                MdmFormRuleResp.class,
-                MdmFormRuleValidatorResp.class,
-                MdmFormRuleValidatorTemplateResp.class
+                CommonFormDetailResp.class,
+                DataInfoResp.class,
+                FormResp.class,
+                VersionResp.class
         );
     }
 
@@ -128,58 +92,31 @@ class BeanCopyCoverageTest {
     }
 
     @Test
-    void entityCopyNullBranchesShouldBeCovered() throws Exception {
-        List<Class<?>> entities = List.of(
-                MdmForm.class,
-                MdmFormItem.class,
-                MdmFormRule.class,
-                MdmFormRuleField.class,
-                MdmFormRuleFieldValidator.class,
-                MdmFormRuleValidatorTemplate.class
-        );
-        for (Class<?> type : entities) {
-            Method copy = type.getMethod("copy", type, type);
-            Method copyIfNotNull = type.getMethod("copyIfNotNull", type, type);
-            Object empty = type.getDeclaredConstructor().newInstance();
-
-            // target 为 null：方法内自动创建
-            Object created = copy.invoke(null, empty, null);
-            assertNotNull(created, type.getSimpleName() + ".copy should create target when null");
-            // source 为 null：直接返回 target
-            Object sameTarget = copy.invoke(null, null, empty);
-            assertSame(empty, sameTarget, type.getSimpleName() + ".copy should return target when source null");
-
-            // copyIfNotNull 的两个 null 分支
-            Object ifNotNullCreated = copyIfNotNull.invoke(null, empty, null);
-            assertNotNull(ifNotNullCreated, type.getSimpleName() + ".copyIfNotNull should create target when null");
-            Object ifNotNullSame = copyIfNotNull.invoke(null, null, empty);
-            assertSame(empty, ifNotNullSame, type.getSimpleName() + ".copyIfNotNull should return target when source null");
-        }
-    }
-
-    @Test
-    void dtoCopyShouldConvertFromEntity() {
-        assertNotNull(MdmFormDto.copy(new MdmForm()));
-        assertNotNull(MdmFormItemDto.copy(new MdmFormItem()));
-        assertNotNull(MdmFormRuleDto.copy(new MdmFormRule()));
-        assertNotNull(MdmFormRuleFieldDto.copy(new MdmFormRuleField()));
-        assertNotNull(MdmFormRuleFieldValidatorDto.copy(new MdmFormRuleFieldValidator()));
-        assertNotNull(MdmFormRuleValidatorTemplateDto.copy(new MdmFormRuleValidatorTemplate()));
-    }
-
-    @Test
-    void entityCopyShouldCarryBusinessFields() {
-        MdmForm source = new MdmForm();
+    void baseEntityCopyShouldCarryBusinessFields() {
+        Form source = new Form();
         source.setFormCode("F001");
         source.setFormName("表单一");
 
-        MdmForm target = MdmForm.copy(source, new MdmForm());
+        Form target = BaseEntity.copy(source, new Form());
         assertEquals("F001", target.getFormCode());
         assertEquals("表单一", target.getFormName());
 
-        MdmFormDto dto = MdmFormDto.copy(source);
-        assertEquals("F001", dto.getFormCode());
-        assertEquals("表单一", dto.getFormName());
+        // copyIfNotNull null 源语义：直接返回 null（BaseEntity 内置约定）
+        assertNull(BaseEntity.copyIfNotNull(null, new Form()));
+    }
+
+    @Test
+    void baseEntityCopyIfNotNullShouldKeepNullFields() {
+        FormVersion source = new FormVersion();
+        source.setFormCode("F001");
+        source.setPublishTime(null);
+
+        FormVersion target = new FormVersion();
+        target.setFormCode("F002");
+        BaseEntity.copyIfNotNull(source, target);
+
+        assertEquals("F001", target.getFormCode());
+        assertNull(target.getPublishTime());
     }
 
 }

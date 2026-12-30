@@ -1,17 +1,19 @@
 package com.wkclz.micro.form.rest;
 
+import com.wkclz.core.base.PageData;
 import com.wkclz.core.base.R;
-import com.wkclz.micro.form.bean.dto.MdmFormDto;
-import com.wkclz.micro.form.bean.entity.MdmFormItem;
-import com.wkclz.micro.form.bean.req.CommonFormInfoReq;
-import com.wkclz.micro.form.bean.req.CommonFormListReq;
-import com.wkclz.micro.form.bean.req.CommonFormRuleReq;
-import com.wkclz.micro.form.bean.resp.CommonFormResp;
-import com.wkclz.micro.form.bean.resp.CommonFormRuleResp;
-import com.wkclz.micro.form.bean.dto.MdmFormRuleFieldValidatorDto;
-import com.wkclz.micro.form.bean.entity.MdmForm;
-import com.wkclz.micro.form.service.MdmFormRuleFieldValidatorService;
-import com.wkclz.micro.form.service.MdmFormService;
+import com.wkclz.core.exception.ValidationException;
+import com.wkclz.micro.form.bean.dto.FormCacheDto;
+import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.req.CommonFormDetailReq;
+import com.wkclz.micro.form.bean.req.CommonFormPageReq;
+import com.wkclz.micro.form.bean.req.DataSubmitReq;
+import com.wkclz.micro.form.bean.resp.CommonFormDetailResp;
+import com.wkclz.micro.form.bean.resp.FormResp;
+import com.wkclz.micro.form.cache.FormCache;
+import com.wkclz.micro.form.bean.entity.FormField;
+import com.wkclz.micro.form.service.FormDataService;
+import com.wkclz.micro.form.service.FormService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -19,85 +21,92 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 通用表单/通用表单验证规则 REST 单元测试：选项列表、详情（含/不含输入项）、规则清单
+ * 通用表单 REST 单元测试：启用中分页/渲染定义（停用与未发布拒绝）/数据提交
  */
 @ExtendWith(MockitoExtension.class)
 class CommonFormRestTest {
 
     @Mock
-    private MdmFormService mdmFormService;
+    private FormCache formCache;
     @Mock
-    private MdmFormRuleFieldValidatorService mdmFormRuleFieldValidatorService;
+    private FormService formService;
+    @Mock
+    private FormDataService formDataService;
 
     @InjectMocks
     private CommonFormRest commonFormRest;
 
-    @InjectMocks
-    private CommonFormRuleRest commonFormRuleRest;
-
-    @Test
-    void commonFormListShouldConvertToResp() {
-        MdmForm form = new MdmForm();
+    private Form form() {
+        Form form = new Form();
+        form.setId(1L);
         form.setFormCode("F1");
-        form.setFormName("表单一");
-        when(mdmFormService.getFormOptions()).thenReturn(List.of(form));
+        form.setFormName("表单");
+        form.setFormStatus("ENABLED");
+        return form;
+    }
 
-        R<List<CommonFormResp>> result = commonFormRest.commonFormList(new CommonFormListReq());
-
-        assertEquals(1, result.getData().size());
-        assertEquals("F1", result.getData().get(0).getFormCode());
+    private FormCacheDto cacheDto() {
+        FormCacheDto dto = new FormCacheDto();
+        dto.setVersion(2);
+        dto.setFields(List.of(new FormField()));
+        return dto;
     }
 
     @Test
-    void commonFormInfoShouldConvertWithItems() {
-        MdmFormDto dto = new MdmFormDto();
-        dto.setFormCode("F1");
-        MdmFormItem item = new MdmFormItem();
-        item.setItemCode("I1");
-        dto.setItems(List.of(item));
-        when(mdmFormService.getCustomFormDetail(any(MdmForm.class))).thenReturn(dto);
+    void commonFormPageShouldReturnEnabledForms() {
+        when(formService.getEnabledFormPage(any(Form.class))).thenReturn(PageData.of(List.of(form()), 1L));
 
-        CommonFormInfoReq req = new CommonFormInfoReq();
+        R<PageData<FormResp>> result = commonFormRest.commonFormPage(new CommonFormPageReq());
+
+        assertEquals(1, result.getData().getRecords().size());
+    }
+
+    @Test
+    void commonFormDetailShouldThrowWhenNoPublishedVersion() {
+        when(formService.getEnabledForm("F1")).thenReturn(form());
+        when(formCache.getPublishedForm("F1")).thenReturn(null);
+
+        CommonFormDetailReq req = new CommonFormDetailReq();
         req.setFormCode("F1");
-        R<CommonFormResp> result = commonFormRest.commonFormInfo(req);
+        ValidationException ex = assertThrows(ValidationException.class, () -> commonFormRest.commonFormDetail(req));
+        assertEquals("表单暂无已发布版本: F1", ex.getMessage());
+    }
+
+    @Test
+    void commonFormDetailShouldReturnPublishedVersionWithFields() {
+        when(formService.getEnabledForm("F1")).thenReturn(form());
+        when(formCache.getPublishedForm("F1")).thenReturn(cacheDto());
+
+        CommonFormDetailReq req = new CommonFormDetailReq();
+        req.setFormCode("F1");
+        R<CommonFormDetailResp> result = commonFormRest.commonFormDetail(req);
 
         assertEquals("F1", result.getData().getFormCode());
-        assertEquals("I1", result.getData().getItems().get(0).getItemCode());
+        assertEquals("表单", result.getData().getFormName());
+        assertEquals(2, result.getData().getVersion());
+        assertEquals(1, result.getData().getFields().size());
     }
 
     @Test
-    void commonFormInfoShouldConvertWhenItemsAbsent() {
-        MdmFormDto dto = new MdmFormDto();
-        dto.setFormCode("F1");
-        when(mdmFormService.getCustomFormDetail(any(MdmForm.class))).thenReturn(dto);
+    void commonFormDataSubmitShouldDelegateAndReturnId() {
+        when(formDataService.submit("F1", Map.of("userName", "张三"))).thenReturn(100L);
 
-        CommonFormInfoReq req = new CommonFormInfoReq();
+        DataSubmitReq req = new DataSubmitReq();
         req.setFormCode("F1");
-        R<CommonFormResp> result = commonFormRest.commonFormInfo(req);
+        req.setData(Map.of("userName", "张三"));
+        R<Long> result = commonFormRest.commonFormDataSubmit(req);
 
-        assertEquals("F1", result.getData().getFormCode());
-    }
-
-    @Test
-    void commonFormRuleShouldReturnValidatorList() {
-        MdmFormRuleFieldValidatorDto validator = new MdmFormRuleFieldValidatorDto();
-        validator.setValidatorType("REQUIRED");
-        when(mdmFormRuleFieldValidatorService.getFormRuleFieldValidatorList4Check("POST", "/save"))
-                .thenReturn(List.of(validator));
-
-        CommonFormRuleReq req = new CommonFormRuleReq();
-        req.setApiMethod("POST");
-        req.setApiUri("/save");
-        R<List<CommonFormRuleResp>> result = commonFormRuleRest.commonFormRule(req);
-
-        assertEquals(1, result.getData().size());
-        assertEquals("REQUIRED", result.getData().get(0).getValidatorType());
+        assertEquals(100L, result.getData());
+        verify(formDataService).submit("F1", Map.of("userName", "张三"));
     }
 
 }

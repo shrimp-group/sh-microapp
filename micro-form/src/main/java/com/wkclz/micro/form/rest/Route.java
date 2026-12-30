@@ -5,7 +5,7 @@ import com.wkclz.core.annotation.Router;
 
 /**
  * Description:
- * Created: wangkaicun @ 2017-10-19 上午12:46
+ * Created: wangkaicun @ 2026-12-30
  */
 
 
@@ -16,7 +16,6 @@ public interface Route {
     String PREFIX = "/micro-form";
 
 
-
     String FORM_PAGE = "/form/page";
     String FORM_INFO = "/form/info";
     String FORM_CREATE = "/form/create";
@@ -24,65 +23,26 @@ public interface Route {
     String FORM_REMOVE = "/form/remove";
 
 
-    String FORM_DB_COLUMNS = "/form/db/columns";
+    String VERSION_PAGE = "/form/version/page";
+    String VERSION_INFO = "/form/version/info";
+    String VERSION_CREATE = "/form/version/create";
+    String VERSION_PUBLISH = "/form/version/publish";
+    String VERSION_REMOVE = "/form/version/remove";
+
+
+    String FIELD_LIST = "/form/field/list";
+    String FIELD_SAVE = "/form/field/save";
+
+
+    String DATA_PAGE = "/form/data/page";
+    String DATA_INFO = "/form/data/info";
+    String DATA_REMOVE = "/form/data/remove";
 
 
     // 客户端接入的相关接口
 
-    String COMMON_FORM_LIST = "/common/form/list";
+    String COMMON_FORM_PAGE = "/common/form/page";
     String COMMON_FORM_DETAIL = "/common/form/detail";
-
-
-
-
-    String COMMON_FORM_RULE = "/common/form/rule";
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    String FORM_RULE_VALIDATOR_TEMPLATE_PAGE = "/form/rule/validator/template/page";
-    String FORM_RULE_VALIDATOR_TEMPLATE_INFO = "/form/rule/validator/template/info";
-    String FORM_RULE_VALIDATOR_TEMPLATE_CREATE = "/form/rule/validator/template/create";
-    String FORM_RULE_VALIDATOR_TEMPLATE_UPDATE = "/form/rule/validator/template/update";
-    String FORM_RULE_VALIDATOR_TEMPLATE_REMOVE = "/form/rule/validator/template/remove";
-
-
-
-
-
-
-
-
-
-
-    String FORM_RULE_PAGE = "/form/rule/page";
-    String FORM_RULE_INFO = "/form/rule/info";
-    String FORM_RULE_CREATE = "/form/rule/create";
-    String FORM_RULE_UPDATE = "/form/rule/update";
-    String FORM_RULE_REMOVE = "/form/rule/remove";
-
-
-
-    String FORM_RULE_FIELD_AND_VALIDATOR = "/form/rule/field_and_validator";
-    String FORM_RULE_FIELD_AND_VALIDATOR_SAVE = "/form/rule/field_and_validator/save";
-
-
-
-
-
+    String COMMON_FORM_DATA_SUBMIT = "/common/form/data/submit";
 
 }

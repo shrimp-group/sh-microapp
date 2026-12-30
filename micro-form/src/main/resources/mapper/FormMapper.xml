@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wkclz.micro.form.mapper.FormMapper">
+
+    <select id="getFormList" parameterType="com.wkclz.micro.form.bean.entity.Form" resultType="com.wkclz.micro.form.bean.entity.Form">
+        SELECT
+            id,
+            form_code,
+            form_name,
+            form_status,
+            current_version,
+            sort,
+            create_time,
+            create_by,
+            update_time,
+            update_by,
+            remark,
+            version
+        FROM
+            form
+        WHERE
+            deleted = 0
+            <if test="formCode != null">AND form_code = #{formCode}</if>
+            <if test="formName != null">AND form_name LIKE CONCAT('%', #{formName}, '%')</if>
+        ORDER BY
+            id DESC
+    </select>
+
+    <select id="getEnabledFormList" parameterType="com.wkclz.micro.form.bean.entity.Form" resultType="com.wkclz.micro.form.bean.entity.Form">
+        SELECT
+            id,
+            form_code,
+            form_name,
+            form_status,
+            current_version,
+            sort,
+            create_time,
+            create_by,
+            update_time,
+            update_by,
+            remark,
+            version
+        FROM
+            form
+        WHERE
+            deleted = 0
+            AND form_status = 'ENABLED'
+            <if test="formName != null">AND form_name LIKE CONCAT('%', #{formName}, '%')</if>
+        ORDER BY
+            id DESC
+    </select>
+
+    <select id="getPublished4Cache" resultType="com.wkclz.micro.form.bean.entity.FormVersion">
+        SELECT
+            v.form_code,
+            v.form_version
+        FROM
+            form f
+            INNER JOIN form_version v ON v.form_code = f.form_code AND v.deleted = 0
+        WHERE
+            f.deleted = 0
+            AND f.form_status = 'ENABLED'
+            AND v.version_status = 'PUBLISHED'
+        ORDER BY
+            v.id ASC
+    </select>
+
+</mapper>

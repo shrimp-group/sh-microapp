@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wkclz.micro.form.mapper.FormDataMapper">
+
+    <select id="selectFormDataList" parameterType="com.wkclz.micro.form.bean.dto.FormDataDto" resultType="com.wkclz.micro.form.bean.entity.FormData">
+        SELECT
+            id,
+            form_code,
+            form_version,
+            data_json,
+            sort,
+            create_time,
+            create_by,
+            update_time,
+            update_by,
+            remark,
+            version
+        FROM
+            form_data
+        WHERE
+            deleted = 0
+            AND form_code = #{formCode}
+            <if test="formVersion != null">AND form_version = #{formVersion}</if>
+            <if test="createBy != null">AND create_by = #{createBy}</if>
+            <if test="createTimeBegin != null">AND create_time &gt;= #{createTimeBegin}</if>
+            <if test="createTimeEnd != null">AND create_time &lt;= #{createTimeEnd}</if>
+        ORDER BY
+            create_time DESC,
+            id DESC
+    </select>
+
+</mapper>

@@ -1,63 +1,80 @@
 package com.wkclz.micro.form.rest;
 
+import com.wkclz.core.base.PageData;
 import com.wkclz.core.base.R;
-import com.wkclz.micro.form.bean.dto.MdmFormDto;
-import com.wkclz.micro.form.bean.entity.MdmForm;
-import com.wkclz.micro.form.bean.req.CommonFormInfoReq;
-import com.wkclz.micro.form.bean.req.CommonFormListReq;
-import com.wkclz.micro.form.bean.resp.CommonFormResp;
-import com.wkclz.micro.form.bean.resp.MdmFormResp;
-import com.wkclz.micro.form.service.MdmFormService;
+import com.wkclz.core.exception.ValidationException;
+import com.wkclz.micro.form.bean.dto.FormCacheDto;
+import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.req.CommonFormDetailReq;
+import com.wkclz.micro.form.bean.req.CommonFormPageReq;
+import com.wkclz.micro.form.bean.req.DataSubmitReq;
+import com.wkclz.micro.form.bean.resp.CommonFormDetailResp;
+import com.wkclz.micro.form.bean.resp.FormResp;
+import com.wkclz.micro.form.cache.FormCache;
+import com.wkclz.micro.form.service.FormDataService;
+import com.wkclz.micro.form.service.FormService;
 import com.wkclz.tool.utils.BeanUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
-
 /**
- * Description Create by shrimp-gen
- * @author wangkaicun
- * @table mdm_form (表单) 示例rest 接口，代码重新生成会覆盖
+ * 客户端接入：启用中表单分页、渲染定义查询、数据提交
  */
-@Tag(name = "5.通用表单", description = "通用表单查询接口")
+@Tag(name = "5.通用表单", description = "客户端表单接入接口")
 @Slf4j
 @Validated
 @RestController
 @RequestMapping(Route.PREFIX)
 public class CommonFormRest {
 
-    @Autowired
-    private MdmFormService mdmFormService;
+    @Resource
+    private FormCache formCache;
+    @Resource
+    private FormService formService;
+    @Resource
+    private FormDataService formDataService;
 
-    @Operation(summary = "11.通用表单-列表", description = "获取表单选项列表，用于生成下拉选项")
-    @GetMapping(Route.COMMON_FORM_LIST)
-    public R<List<CommonFormResp>> commonFormList(@Valid CommonFormListReq req) {
-        log.info("查询表单选项列表");
-        List<MdmForm> list = mdmFormService.getFormOptions();
-        List<CommonFormResp> respList = BeanUtil.cp(list, CommonFormResp.class);
-        return R.ok(respList);
+    @Operation(summary = "16.通用表单-分页", description = "启用中表单分页查询，供客户端表单选择")
+    @GetMapping(Route.COMMON_FORM_PAGE)
+    public R<PageData<FormResp>> commonFormPage(@Valid CommonFormPageReq req) {
+        log.info("通用表单分页查询, req={}", req);
+        Form query = BeanUtil.cp(req, Form.class);
+        PageData<Form> page = formService.getEnabledFormPage(query);
+        PageData<FormResp> newPage = page.convert(FormResp.class);
+        return R.ok(newPage);
     }
 
-    @Operation(summary = "12.通用表单-详情", description = "根据表单编码获取表单详情，用于构造输入表单")
+    @Operation(summary = "17.通用表单-渲染定义", description = "按表单编码返回当前 PUBLISHED 版本与字段集（停用/未发布返回业务错误）")
     @GetMapping(Route.COMMON_FORM_DETAIL)
-    public R<CommonFormResp> commonFormInfo(@Valid CommonFormInfoReq req) {
-        log.info("通用表单详情查询, req={}", req);
-        MdmForm entity = new MdmForm();
-        entity.setFormCode(req.getFormCode());
-        MdmFormDto dto = mdmFormService.getCustomFormDetail(entity);
-        CommonFormResp resp = BeanUtil.cp(dto, CommonFormResp.class);
-        if (dto.getItems() != null) {
-            List<MdmFormResp.MdmFormItemResp> itemResps = BeanUtil.cp(dto.getItems(), MdmFormResp.MdmFormItemResp.class);
-            resp.setItems(itemResps);
+    public R<CommonFormDetailResp> commonFormDetail(@Valid CommonFormDetailReq req) {
+        log.info("通用表单渲染定义查询, req={}", req);
+        Form form = formService.getEnabledForm(req.getFormCode());
+        FormCacheDto cached = formCache.getPublishedForm(req.getFormCode());
+        if (cached == null) {
+            throw ValidationException.of("表单暂无已发布版本: " + req.getFormCode());
         }
+        CommonFormDetailResp resp = new CommonFormDetailResp();
+        resp.setFormCode(form.getFormCode());
+        resp.setFormName(form.getFormName());
+        resp.setVersion(cached.getVersion());
+        resp.setFields(cached.getFields());
         return R.ok(resp);
     }
 
+    @Operation(summary = "18.通用表单-数据提交", description = "按 PUBLISHED 版本字段集服务端权威校验（fail-fast），入库并绑定版本")
+    @PostMapping(Route.COMMON_FORM_DATA_SUBMIT)
+    public R<Long> commonFormDataSubmit(@RequestBody DataSubmitReq req) {
+        log.info("通用表单数据提交, req={}", req);
+        Long id = formDataService.submit(req.getFormCode(), req.getData());
+        return R.ok(id);
+    }
 }

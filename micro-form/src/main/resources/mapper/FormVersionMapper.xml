@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wkclz.micro.form.mapper.FormVersionMapper">
+
+    <select id="getFormVersionList" parameterType="com.wkclz.micro.form.bean.entity.FormVersion" resultType="com.wkclz.micro.form.bean.entity.FormVersion">
+        SELECT
+            id,
+            form_code,
+            form_version,
+            version_status,
+            publish_time,
+            publish_by,
+            sort,
+            create_time,
+            create_by,
+            update_time,
+            update_by,
+            remark,
+            version
+        FROM
+            form_version
+        WHERE
+            deleted = 0
+            <if test="formCode != null">AND form_code = #{formCode}</if>
+        ORDER BY
+            form_version DESC
+    </select>
+
+    <update id="publishDraft" parameterType="com.wkclz.micro.form.bean.entity.FormVersion">
+        UPDATE
+            form_version
+        SET
+            version_status = 'PUBLISHED',
+            publish_time = #{publishTime},
+            publish_by = #{publishBy}
+        WHERE
+            id = #{id}
+            AND deleted = 0
+            AND version_status = 'DRAFT'
+    </update>
+
+    <update id="archivePublished">
+        UPDATE
+            form_version
+        SET
+            version_status = 'ARCHIVED'
+        WHERE
+            form_code = #{formCode}
+            AND deleted = 0
+            AND version_status = 'PUBLISHED'
+    </update>
+
+    <update id="removeDraftById">
+        UPDATE
+            form_version
+        SET
+            deleted = LEFT(DATE_FORMAT(NOW(3), '%Y%m%d%H%i%s%f'), 17)
+        WHERE
+            id = #{id}
+            AND deleted = 0
+            AND version_status = 'DRAFT'
+    </update>
+
+</mapper>

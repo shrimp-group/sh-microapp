@@ -56,7 +56,7 @@
 | `micro-dict` | 数据字典 | `/micro-dict` | 字典类型/字典项 CRUD、跨环境 Copy/Paste、Redis Pub/Sub 缓存 |
 | `micro-seq` | 序列号生成 | `/micro-seq` | 按 dictType 生成业务序列号 |
 | `micro-material` | 物料管理 | `/micro-material` | 物料/物料组/物料版本/物料关联 CRUD、物料选择器 |
-| `micro-form` | 表单规则 | `/micro-form` | 表单定义/规则/字段校验器管理、AOP 规则拦截 |
+| `micro-form` | 动态表单引擎 | `/micro-form` | 动态表单引擎：表单定义+版本管理+字段设计+数据实例全托管、JSON 宽表、提交校验（fail-fast）、FormCache 缓存热更新；管理端 15 端点+客户端 3 端点，接口参数校验域已拆分至 micro-validate |
 
 ### 文件与文档类
 

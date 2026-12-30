@@ -1,13 +1,14 @@
 package com.wkclz.micro.form.cache;
 
-import com.wkclz.micro.form.mapper.MdmFormItemMapper;
-import com.wkclz.micro.form.mapper.MdmFormMapper;
-import com.wkclz.micro.form.bean.dto.MdmFormDto;
-import com.wkclz.micro.form.bean.entity.MdmFormItem;
+import com.wkclz.micro.form.bean.dto.FormCacheDto;
+import com.wkclz.micro.form.bean.entity.FormField;
+import com.wkclz.micro.form.bean.entity.FormVersion;
+import com.wkclz.micro.form.mapper.FormFieldMapper;
+import com.wkclz.micro.form.mapper.FormMapper;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.BoundValueOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -19,6 +20,13 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
+/**
+ * 表单发布缓存：form_code → 当前 PUBLISHED 版本号 + 字段集快照。
+ * 沿用 Redis 时间戳 + 本地 Map 热更新机制：Redis key（sh:micro:form:cache:time）存刷新时间戳，
+ * @Scheduled(fixedDelay = 12s) 轮询比对，init() 内置 5 秒防抖；
+ * clearCache() 写 Redis 时间戳（1 分钟过期）→ 本实例立即生效，其他实例 12 秒内轮询生效。
+ * 仅缓存 ENABLED 且有 PUBLISHED 版本的表单，缓存未命中即表单不存在/停用/未发布
+ */
 @Slf4j
 @Component
 public class FormCache {
@@ -26,13 +34,13 @@ public class FormCache {
     private static final String CACHE_KEY = "sh:micro:form:cache:time";
 
     private static Long CACHE_TIME = null;
-    private static Map<String, MdmFormDto> CACHE_FORM = null;
+    private static Map<String, FormCacheDto> CACHE_FORM = null;
 
-    @Autowired
-    private MdmFormMapper mdmFormMapper;
-    @Autowired
-    private MdmFormItemMapper mdmFormItemMapper;
-    @Autowired
+    @Resource
+    private FormMapper formMapper;
+    @Resource
+    private FormFieldMapper formFieldMapper;
+    @Resource
     private StringRedisTemplate stringRedisTemplate;
 
     public void clearCache() {
@@ -42,6 +50,7 @@ public class FormCache {
         ops.expire(1, TimeUnit.MINUTES);
 
         CACHE_TIME = null;
+        // 当前实例，立即生效。其他实例，依赖于 redis 标识
         init();
     }
 
@@ -57,7 +66,7 @@ public class FormCache {
         }
 
         long now = System.currentTimeMillis();
-        Long redisTime = Long.valueOf(changeTime);
+        long redisTime = Long.parseLong(changeTime);
 
         // 本地缓存时间更大，不处理
         if (CACHE_TIME - redisTime > 1_000) {
@@ -74,9 +83,9 @@ public class FormCache {
     }
 
     /**
-     * 获取表单 value
+     * 获取表单当前 PUBLISHED 版本 + 字段集快照，未命中返回 null
      */
-    public MdmFormDto getForm(String formCode) {
+    public FormCacheDto getPublishedForm(String formCode) {
         if (StringUtils.isBlank(formCode)) {
             return null;
         }
@@ -92,29 +101,22 @@ public class FormCache {
             return;
         }
 
-        Map<String, MdmFormDto> tmp = new HashMap<>();
-
-        List<MdmFormDto> forms = mdmFormMapper.getForm4Cache();
-        if (CollectionUtils.isEmpty(forms)) {
-            CACHE_FORM = tmp;
-            CACHE_TIME = l;
-            log.info("micro-form: 动态表单则更新成功 {} 项", forms.size());
-            return;
+        Map<String, FormCacheDto> tmp = new HashMap<>();
+        List<FormVersion> published = formMapper.getPublished4Cache();
+        if (CollectionUtils.isNotEmpty(published)) {
+            List<FormField> fields = formFieldMapper.getPublished4Cache();
+            Map<String, List<FormField>> fieldMap = fields.stream().collect(Collectors.groupingBy(FormField::getFormCode));
+            for (FormVersion version : published) {
+                FormCacheDto dto = new FormCacheDto();
+                dto.setVersion(version.getFormVersion());
+                dto.setFields(fieldMap.get(version.getFormCode()));
+                tmp.put(version.getFormCode(), dto);
+            }
         }
 
-        List<MdmFormItem> formItem = mdmFormItemMapper.getFormItem4Cache();
-
-        Map<String, List<MdmFormItem>> itemMap = formItem.stream().collect(Collectors.groupingBy(MdmFormItem::getFormCode));
-        for (MdmFormDto form : forms) {
-            form.setItems(itemMap.get(form.getFormCode()));
-        }
-
-        for (MdmFormDto form : forms) {
-            tmp.put(form.getFormCode(), form);
-        }
         CACHE_FORM = tmp;
         CACHE_TIME = l;
-        log.info("micro-form: 动态表单则更新成功 {} 项", forms.size());
+        log.info("micro-form: 表单发布缓存更新成功 {} 项", tmp.size());
     }
 
 }
