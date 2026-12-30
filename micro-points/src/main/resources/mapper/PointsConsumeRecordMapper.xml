@@ -26,12 +26,8 @@
             deleted = 0
             AND tenant_code = #{tenantCode}
             AND user_code = #{userCode}
-            <if test="startTime != null">
-                AND consume_time &gt;= #{startTime}
-            </if>
-            <if test="endTime != null">
-                AND consume_time &lt;= #{endTime}
-            </if>
+            <if test="startTime != null">AND consume_time &gt;= #{startTime}</if>
+            <if test="endTime != null">AND consume_time &lt;= #{endTime}</if>
         ORDER BY consume_time DESC, id DESC
     </select>
 

@@ -12,12 +12,12 @@
         WHERE deleted = 0
             <if test="tenantCode != null">AND tenant_code = #{tenantCode}</if>
             <if test="userCode != null">AND user_code = #{userCode}</if>
-            <if test="materialName != null and materialName != ''">AND material_name LIKE CONCAT('%', #{materialName}, '%')</if>
-            <if test="materialType != null and materialType != ''">AND material_type = #{materialType}</if>
-            <if test="sourceType != null and sourceType != ''">AND source_type = #{sourceType}</if>
-            <if test="groupCode != null and groupCode != ''">AND group_code = #{groupCode}</if>
-            <if test="visibility != null and visibility != ''">AND visibility = #{visibility}</if>
-            <if test="linkStatus != null and linkStatus != ''">AND link_status = #{linkStatus}</if>
+            <if test="materialName != null">AND material_name LIKE CONCAT('%', #{materialName}, '%')</if>
+            <if test="materialType != null">AND material_type = #{materialType}</if>
+            <if test="sourceType != null">AND source_type = #{sourceType}</if>
+            <if test="groupCode != null">AND group_code = #{groupCode}</if>
+            <if test="visibility != null">AND visibility = #{visibility}</if>
+            <if test="linkStatus != null">AND link_status = #{linkStatus}</if>
             <if test="timeFrom != null">AND create_time &gt;= #{timeFrom}</if>
             <if test="timeTo != null">AND create_time &lt;= #{timeTo}</if>
         ORDER BY id DESC
@@ -47,7 +47,7 @@
         LEFT JOIN mdm_material_ref r ON m.material_code = r.material_code AND r.deleted = 0
         WHERE m.deleted = 0
             <if test="tenantCode != null">AND m.tenant_code = #{tenantCode}</if>
-            <if test="materialType != null and materialType != ''">AND m.material_type = #{materialType}</if>
+            <if test="materialType != null">AND m.material_type = #{materialType}</if>
         GROUP BY m.id
         ORDER BY ref_count DESC, m.id DESC
     </select>
@@ -61,12 +61,10 @@
         FROM mdm_material
         WHERE deleted = 0
             <if test="tenantCode != null">AND tenant_code = #{tenantCode}</if>
-            <if test="userCode != null">
-                AND (visibility = 'PUBLIC' OR user_code = #{userCode})
-            </if>
-            <if test="materialType != null and materialType != ''">AND material_type = #{materialType}</if>
-            <if test="groupCode != null and groupCode != ''">AND group_code = #{groupCode}</if>
-            <if test="materialName != null and materialName != ''">AND material_name LIKE CONCAT('%', #{materialName}, '%')</if>
+            <if test="userCode != null">AND (visibility = 'PUBLIC' OR user_code = #{userCode})</if>
+            <if test="materialType != null">AND material_type = #{materialType}</if>
+            <if test="groupCode != null">AND group_code = #{groupCode}</if>
+            <if test="materialName != null">AND material_name LIKE CONCAT('%', #{materialName}, '%')</if>
         ORDER BY id DESC
     </select>
 

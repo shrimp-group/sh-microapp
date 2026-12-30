@@ -12,10 +12,7 @@
             deleted = 0
             AND proc_ins_id = #{procInsId}
             AND notify_type = #{notifyType}
-            AND user_code IN
-            <foreach collection="userCodes" item="item" open="(" separator="," close=")">
-                #{item}
-            </foreach>
+            AND user_code IN (<foreach collection="userCodes" item="item" separator=",">#{item}</foreach>)
     </select>
 
     <!-- 最近一次催办记录：按通知时间倒序取首条（催办频控用） -->

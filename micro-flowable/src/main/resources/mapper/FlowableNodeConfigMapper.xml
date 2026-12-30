@@ -38,10 +38,7 @@
         ) mv ON mv.process_code = n.process_code AND mv.max_version = n.process_version
         WHERE
             n.deleted = 0
-            AND n.process_code IN
-            <foreach collection="processCodes" item="item" open="(" separator="," close=")">
-                #{item}
-            </foreach>
+            AND n.process_code IN (<foreach collection="processCodes" item="item" separator=",">#{item}</foreach>)
         ORDER BY
             n.sort ASC, n.id ASC
     </select>

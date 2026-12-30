@@ -24,24 +24,24 @@
 
 
     <select id="getConfigList" parameterType="com.wkclz.micro.wxmp.bean.entity.WxmpConfig" resultType="com.wkclz.micro.wxmp.bean.entity.WxmpConfig">
-      SELECT
-          id,
-          tenant_code,
-          app_id,
-          create_time,
-          create_by,
-          update_time,
-          update_by,
-          remark
-      FROM
-          wxmp_config
-      WHERE
-          deleted = 0
-          <if test="tenantCode != null">AND tenant_code = #{tenantCode} </if>
-          <if test="appId != null">AND app_id LIKE CONCAT('%', #{appId}, '%') </if>
-      ORDER BY
-          id DESC
-  </select>
+        SELECT
+            id,
+            tenant_code,
+            app_id,
+            create_time,
+            create_by,
+            update_time,
+            update_by,
+            remark
+        FROM
+            wxmp_config
+        WHERE
+            deleted = 0
+            <if test="tenantCode != null">AND tenant_code = #{tenantCode} </if>
+            <if test="appId != null">AND app_id LIKE CONCAT('%', #{appId}, '%') </if>
+        ORDER BY
+            id DESC
+    </select>
 
 </mapper>
 

@@ -63,9 +63,7 @@
             version = version + 1
         WHERE
             deleted = 0
-            AND id IN (
-                <foreach collection="list" item="item" separator=",">#{item.id}</foreach>
-            )
+            AND id IN (<foreach collection="list" item="item" separator=",">#{item.id}</foreach>)
     </update>
 
 </mapper>
