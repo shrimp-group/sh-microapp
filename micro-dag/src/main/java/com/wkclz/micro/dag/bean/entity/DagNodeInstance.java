@@ -41,7 +41,7 @@ public class DagNodeInstance extends BaseEntity {
     @Schema(description = "退避策略 FIXED/EXPONENTIAL")
     private String backoff;
 
-    @Schema(description = "节点超时 ms，0=不限(定义快照)")
+    @Schema(description = "节点超时 ms，NULL/0=不限时(定义快照)")
     private Long timeoutMs;
 
     @Schema(description = "节点输入参数(人工改参写入处)")

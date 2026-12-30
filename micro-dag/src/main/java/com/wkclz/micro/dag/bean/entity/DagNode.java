@@ -30,7 +30,7 @@ public class DagNode extends BaseEntity {
     @Schema(description = "NodeHandler 编码")
     private String handler;
 
-    @Schema(description = "节点超时 ms，0=不限")
+    @Schema(description = "节点超时 ms，NULL/0=不限时")
     private Long timeoutMs;
 
     @Schema(description = "最大重试次数")

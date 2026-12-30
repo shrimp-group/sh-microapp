@@ -128,7 +128,7 @@ GraalJS 依赖为 optional，classpath 缺失时 `demo-script-exec` 自动跳过
   flusher 单线程按 dag.log.flush-interval-ms 扫描落库 NODE_LOG 事件（log_text 独立字段，无 detail_json），节点终态 finally 兜底 flush 一次并补 `...[truncated]` 标记；
   落库异常在 flush 内部消化（log.error 显形），防止 scheduleAtFixedRate 任务被异常永久取消导致 flusher 静默停摆
 - 执行耗时：实例详情按节点计算 lastCostMs（最后一次 CLAIM → 该次终态事件 SUCCESS/FAIL/NOT_READY/TIMEOUT/INTERRUPT/LEASE_RECLAIM 的时间差；RUNNING 未结按当前时刻持续计算），画布节点/气泡展示用
-- DDL 迁移（存量库升级时执行，新建库直接用最新表定义）：`ALTER TABLE dag_execution_log MODIFY detail_json JSON;` `ALTER TABLE dag_execution_log ADD COLUMN log_text TEXT COMMENT '过程日志内容(NODE_LOG 专用)';`（迁移前校验存量 detail_json 均为合法 JSON）
+- DDL 迁移（存量库升级时执行，新建库直接用最新表定义）：`ALTER TABLE dag_execution_log MODIFY detail_json JSON;` `ALTER TABLE dag_execution_log ADD COLUMN log_text TEXT COMMENT '过程日志内容(NODE_LOG 专用)';`（迁移前校验存量 detail_json 均为合法 JSON）；节点超时可空迁移：`ALTER TABLE dag_node MODIFY COLUMN timeout_ms BIGINT NULL COMMENT '节点超时 ms，NULL/0=不限时';` `ALTER TABLE dag_node_instance MODIFY COLUMN timeout_ms BIGINT NULL COMMENT '节点超时 ms，NULL/0=不限时(定义快照)';`（timeoutMs 留空/0 均为不限时，DagWorkerExecutor 与 DagLeaseHelper 按 null/<=0 同义处理）
 
 ## API 一览（前缀 /micro-dag，详见 rest/Route.java）
 
