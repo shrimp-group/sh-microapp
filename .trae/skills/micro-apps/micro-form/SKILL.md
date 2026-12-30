@@ -9,7 +9,7 @@ description: "动态表单引擎模块。表单定义+版本状态机+字段设�
 
 当用户需要以下操作时触发此 Skill：
 
-- 管理表单定义（Form）：创建（自动 v1 草稿）、改名/启停、删除（有数据实例禁删）
+- 管理表单定义（FormInfo）：创建（自动 v1 草稿）、改名/启停、删除（有数据实例禁删）
 - 版本管理（FormVersion）：开新草稿、发布、版本详情/历史字段查看
 - 字段设计（FormField）：整版替换式保存字段集、按版本查询
 - 数据实例（FormData）：客户端提交、管理端分页/详情/逻辑删除
@@ -22,33 +22,33 @@ description: "动态表单引擎模块。表单定义+版本状态机+字段设�
 ## 2. 架构概览
 
 ```
-FormRest / FormVersionRest / FormFieldRest / FormDataRest   （管理端 15 端点）
+FormInfoRest / FormVersionRest / FormFieldRest / FormDataRest   （管理端 15 端点）
 CommonFormRest                                              （客户端 3 端点）
     ↓
-FormService / FormVersionService / FormFieldService / FormDataService
+FormInfoService / FormVersionService / FormFieldService / FormDataService
     ↓                                   ↓
 FormCache（发布缓存热更新）            FieldValidator（提交校验 fail-fast）
     ↓
-form / form_version / form_field / form_data（4 张表）
+form_info / form_version / form_field / form_data（4 张表）
 ```
 
 ## 3. 数据模型
 
 | 表 | 关键列 | 说明 |
 |----|--------|------|
-| form | form_code（UK 含 deleted）、form_status（ENABLED/DISABLED）、current_version | 主表；current_version 未发布为 0 |
+| form_info | form_code（UK 含 deleted）、form_status（ENABLED/DISABLED）、current_version | 主表；current_version 未发布为 0 |
 | form_version | form_code+form_version（UK）、version_status（DRAFT/PUBLISHED/ARCHIVED）、publish_time/publish_by | 业务版本列物理名 form_version（version 列为框架乐观锁）；JSON 契约层字段名仍为 version |
 | form_field | form_code+form_version+field_code（UK）、field_type、required、dict_type、props_json | 字段随版本存储；field_type：INPUT/TEXTAREA/NUMBER/DATE/DATETIME/SELECT/RADIO/CHECKBOX/SWITCH |
 | form_data | form_code、form_version、data_json | JSON 宽表 `{"fieldCode": value}`；提交人/时间复用 create_by/create_time |
 
-DDL：`micro-form/src/main/resources/sql/micro-form-ddl.sql`（旧表 mdm_form/mdm_form_item 删表语句以注释附于尾部）。
+DDL：`micro-form/src/main/resources/sql/micro-form-ddl.sql`（旧表 form/mdm_form/mdm_form_item 删表语句以注释附于尾部）。
 
 ## 4. 端点速查（前缀 /micro-form，18 个）
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET | /form/page · /form/info | 表单分页/详情 |
-| POST | /form/create · /form/update · /form/remove | 创建（自动 v1 草稿）/改名启停/删除 |
+| GET | /form/info/page · /form/info/detail | 表单分页/详情 |
+| POST | /form/info/create · /form/info/update · /form/info/remove | 创建（自动 v1 草稿）/改名启停/删除 |
 | GET | /form/version/page · /form/version/info | 版本分页/详情（含字段集） |
 | POST | /form/version/create · /form/version/publish · /form/version/remove | 开新草稿/发布/删除版本 |
 | GET | /form/field/list · POST /form/field/save | 字段集查询/整版保存 |
