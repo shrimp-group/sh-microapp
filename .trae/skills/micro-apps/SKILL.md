@@ -21,7 +21,7 @@ description: 微应用模块知识总索引——涉及微应用编码、模块�
 | micro-dict | `micro-dict/SKILL.md` | 数据字典管理服务。字典类型 CRUD、字典项批量保存、跨环境 Copy/Paste 迁移、多字典查询、缓存刷新、DictCache Redis Pub/Sub 缓存、dictType 命名规范、级联更新、diff 增量写入 |
 | micro-seq | `micro-seq/SKILL.md` | 序列号生成模块。按 prefix 生成唯一业务序列号，支持批量生成、自动补零、SERIALIZABLE 隔离防重复 |
 | micro-material | `micro-material/SKILL.md` | 物料/素材管理模块。素材 CRUD、分组树管理、版本替换、引用绑定/解绑、所有权转移、选择器查询 |
-| micro-form | `micro-form/SKILL.md` | 表单规则管理模块。动态表单定义/输入项 CRUD、表单校验规则/字段验证器配置、AOP 规则拦截自动校验 |
+| micro-form | `micro-form/SKILL.md` | 动态表单引擎模块。表单定义/版本状态机（DRAFT/PUBLISHED/ARCHIVED，CAS 发布）/字段集整版保存、数据实例 JSON 宽表全托管（提交 fail-fast 校验）、客户端渲染与提交、FormCache 缓存热更新；接口参数校验域已拆分至 micro-validate |
 
 ### 文件与文档类
 
@@ -43,6 +43,7 @@ description: 微应用模块知识总索引——涉及微应用编码、模块�
 |-------|------|---------|
 | micro-audit | `micro-audit/SKILL.md` | 数据变更审计模块。记录实体增删改的变更日志，支持字段级差异对比 |
 | micro-rmcheck | `micro-rmcheck/SKILL.md` | 删除合规校验模块。管理删除检查规则与检查项，删除前自动校验数据是否被其他表引用 |
+| micro-validate | `micro-validate/SKILL.md` | 接口参数校验模块。校验规则/校验项/验证器模板管理、ValidateAop 按 method+uri 拦截宿主接口参数（JSONPath 取值、仅校验第一个参数）、25 种内置验证器、ValidateRuleCache Redis 时间戳热更新缓存（自 micro-form 规则域迁出） |
 
 ### 支付类
 
