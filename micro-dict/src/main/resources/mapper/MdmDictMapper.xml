@@ -63,9 +63,7 @@
             <if test="dictCtg != null"> AND dict_ctg = #{dictCtg} </if>
             <if test="dictType != null"> AND dict_type = #{dictType} </if>
 
-            <if test="dictTypes != null and dictTypes.size > 0">
-                AND dict_type IN ( <foreach collection="dictTypes" item="item" separator=","> #{item} </foreach> )
-            </if>
+            <if test="dictTypes != null and dictTypes.size > 0">AND dict_type IN (<foreach collection="dictTypes" item="item" separator=",">#{item}</foreach>)</if>
     </select>
 
 
@@ -79,9 +77,7 @@
             <if test="dictCtg != null"> AND dict_ctg = #{dictCtg} </if>
             <if test="dictType != null"> AND dict_type = #{dictType} </if>
 
-            <if test="dictTypes != null and dictTypes.size > 0">
-                AND dict_type IN ( <foreach collection="dictTypes" item="item" separator=","> #{item} </foreach> )
-            </if>
+            <if test="dictTypes != null and dictTypes.size > 0">AND dict_type IN (<foreach collection="dictTypes" item="item" separator=",">#{item}</foreach>)</if>
     </select>
 
 

@@ -101,9 +101,7 @@
             deleted = 0
             <if test="dictType != null"> AND dict_type = #{dictType} </if>
 
-            <if test="dictTypes != null and dictTypes.size > 0">
-                AND dict_type IN ( <foreach collection="dictTypes" item="item" separator=","> #{item} </foreach> )
-            </if>
+            <if test="dictTypes != null and dictTypes.size > 0">AND dict_type IN (<foreach collection="dictTypes" item="item" separator=",">#{item}</foreach>)</if>
     </select>
 
 
@@ -116,16 +114,14 @@
             deleted = 0
             <if test="dictType != null"> AND dict_type = #{dictType} </if>
 
-            <if test="dictTypes != null and dictTypes.size > 0">
-                AND dict_type IN ( <foreach collection="dictTypes" item="item" separator=","> #{item} </foreach> )
-            </if>
+            <if test="dictTypes != null and dictTypes.size > 0">AND dict_type IN (<foreach collection="dictTypes" item="item" separator=",">#{item}</foreach>)</if>
     </select>
 
     <update id="updateDictTypeBatch">
         UPDATE mdm_dict_item
         SET dict_type = #{newDictType}
         WHERE dict_type = #{oldDictType}
-          AND deleted = 0
+            AND deleted = 0
     </update>
 
 </mapper>
