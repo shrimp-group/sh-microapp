@@ -3,7 +3,7 @@ package com.wkclz.micro.form.service;
 import com.github.pagehelper.Page;
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.exception.ValidationException;
-import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.entity.FormInfo;
 import com.wkclz.micro.form.bean.entity.FormData;
 import com.wkclz.micro.form.bean.entity.FormField;
 import com.wkclz.micro.form.bean.entity.FormVersion;
@@ -11,7 +11,7 @@ import com.wkclz.micro.form.bean.enums.VersionStatusEnum;
 import com.wkclz.micro.form.cache.FormCache;
 import com.wkclz.micro.form.mapper.FormDataMapper;
 import com.wkclz.micro.form.mapper.FormFieldMapper;
-import com.wkclz.micro.form.mapper.FormMapper;
+import com.wkclz.micro.form.mapper.FormInfoMapper;
 import com.wkclz.micro.form.mapper.FormVersionMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,7 +44,7 @@ class FormVersionServiceTest {
     @Mock
     private FormCache formCache;
     @Mock
-    private FormMapper formMapper;
+    private FormInfoMapper formInfoMapper;
     @Mock
     private FormDataMapper formDataMapper;
     @Mock
@@ -57,7 +57,7 @@ class FormVersionServiceTest {
         versionService = new FormVersionService();
         ReflectionTestUtils.setField(versionService, "mapper", mapper);
         ReflectionTestUtils.setField(versionService, "formCache", formCache);
-        ReflectionTestUtils.setField(versionService, "formMapper", formMapper);
+        ReflectionTestUtils.setField(versionService, "formInfoMapper", formInfoMapper);
         ReflectionTestUtils.setField(versionService, "formDataMapper", formDataMapper);
         ReflectionTestUtils.setField(versionService, "formFieldMapper", formFieldMapper);
     }
@@ -77,8 +77,8 @@ class FormVersionServiceTest {
         return field;
     }
 
-    private Form form() {
-        Form form = new Form();
+    private FormInfo form() {
+        FormInfo form = new FormInfo();
         form.setId(9L);
         form.setFormCode("F1");
         form.setFormStatus("ENABLED");
@@ -87,7 +87,7 @@ class FormVersionServiceTest {
     }
 
     private void mockFormExists() {
-        when(formMapper.selectOneByEntity(any(Form.class))).thenReturn(form());
+        when(formInfoMapper.selectOneByEntity(any(FormInfo.class))).thenReturn(form());
     }
 
     @Test
@@ -129,7 +129,7 @@ class FormVersionServiceTest {
 
     @Test
     void createDraftShouldThrowWhenFormAbsent() {
-        when(formMapper.selectOneByEntity(any(Form.class))).thenReturn(null);
+        when(formInfoMapper.selectOneByEntity(any(FormInfo.class))).thenReturn(null);
 
         ValidationException ex = assertThrows(ValidationException.class, () -> versionService.createDraft("F404"));
         assertEquals("表单不存在: F404", ex.getMessage());
@@ -212,7 +212,7 @@ class FormVersionServiceTest {
         when(mapper.selectById(1L)).thenReturn(version(1L, 1, VersionStatusEnum.DRAFT.name()));
         when(formFieldMapper.selectByEntity(any(FormField.class))).thenReturn(List.of(field("userName")));
         when(mapper.publishDraft(any(FormVersion.class))).thenReturn(1);
-        when(formMapper.selectOneByEntity(any(Form.class))).thenReturn(null);
+        when(formInfoMapper.selectOneByEntity(any(FormInfo.class))).thenReturn(null);
 
         ValidationException ex = assertThrows(ValidationException.class, () -> versionService.publish(1L));
         assertEquals("表单不存在: F1", ex.getMessage());
@@ -224,13 +224,13 @@ class FormVersionServiceTest {
         when(formFieldMapper.selectByEntity(any(FormField.class))).thenReturn(List.of(field("userName"), field("age")));
         when(mapper.publishDraft(any(FormVersion.class))).thenReturn(1);
         mockFormExists();
-        when(formMapper.updateById(any(Form.class))).thenReturn(1);
+        when(formInfoMapper.updateById(any(FormInfo.class))).thenReturn(1);
 
         FormVersion published = versionService.publish(1L);
 
         assertEquals(2, published.getFormVersion());
         verify(mapper).archivePublished("F1");
-        verify(formMapper).updateById(argThat((Form f) -> Integer.valueOf(2).equals(f.getCurrentVersion())));
+        verify(formInfoMapper).updateById(argThat((FormInfo f) -> Integer.valueOf(2).equals(f.getCurrentVersion())));
         verify(formCache).clearCache();
     }
 

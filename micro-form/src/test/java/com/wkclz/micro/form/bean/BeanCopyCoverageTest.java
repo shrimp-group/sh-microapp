@@ -3,7 +3,7 @@ package com.wkclz.micro.form.bean;
 import com.wkclz.core.base.BaseEntity;
 import com.wkclz.micro.form.bean.dto.FormCacheDto;
 import com.wkclz.micro.form.bean.dto.FormDataDto;
-import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.entity.FormInfo;
 import com.wkclz.micro.form.bean.entity.FormData;
 import com.wkclz.micro.form.bean.entity.FormField;
 import com.wkclz.micro.form.bean.entity.FormVersion;
@@ -13,15 +13,15 @@ import com.wkclz.micro.form.bean.req.DataPageReq;
 import com.wkclz.micro.form.bean.req.DataSubmitReq;
 import com.wkclz.micro.form.bean.req.FieldListReq;
 import com.wkclz.micro.form.bean.req.FieldSaveReq;
-import com.wkclz.micro.form.bean.req.FormCreateReq;
-import com.wkclz.micro.form.bean.req.FormInfoReq;
-import com.wkclz.micro.form.bean.req.FormPageReq;
-import com.wkclz.micro.form.bean.req.FormUpdateReq;
+import com.wkclz.micro.form.bean.req.FormInfoCreateReq;
+import com.wkclz.micro.form.bean.req.FormInfoInfoReq;
+import com.wkclz.micro.form.bean.req.FormInfoPageReq;
+import com.wkclz.micro.form.bean.req.FormInfoUpdateReq;
 import com.wkclz.micro.form.bean.req.VersionCreateReq;
 import com.wkclz.micro.form.bean.req.VersionPageReq;
 import com.wkclz.micro.form.bean.resp.CommonFormDetailResp;
 import com.wkclz.micro.form.bean.resp.DataInfoResp;
-import com.wkclz.micro.form.bean.resp.FormResp;
+import com.wkclz.micro.form.bean.resp.FormInfoResp;
 import com.wkclz.micro.form.bean.resp.VersionResp;
 import com.wkclz.micro.testsupport.CopyCoverageTestSupport;
 import org.junit.jupiter.api.Test;
@@ -46,7 +46,7 @@ class BeanCopyCoverageTest {
     private static List<Class<?>> allBeanClasses() {
         return List.of(
                 // entity
-                Form.class,
+                FormInfo.class,
                 FormVersion.class,
                 FormField.class,
                 FormData.class,
@@ -60,16 +60,16 @@ class BeanCopyCoverageTest {
                 DataSubmitReq.class,
                 FieldListReq.class,
                 FieldSaveReq.class,
-                FormCreateReq.class,
-                FormInfoReq.class,
-                FormPageReq.class,
-                FormUpdateReq.class,
+                FormInfoCreateReq.class,
+                FormInfoInfoReq.class,
+                FormInfoPageReq.class,
+                FormInfoUpdateReq.class,
                 VersionCreateReq.class,
                 VersionPageReq.class,
                 // resp
                 CommonFormDetailResp.class,
                 DataInfoResp.class,
-                FormResp.class,
+                FormInfoResp.class,
                 VersionResp.class
         );
     }
@@ -93,16 +93,16 @@ class BeanCopyCoverageTest {
 
     @Test
     void baseEntityCopyShouldCarryBusinessFields() {
-        Form source = new Form();
+        FormInfo source = new FormInfo();
         source.setFormCode("F001");
         source.setFormName("表单一");
 
-        Form target = BaseEntity.copy(source, new Form());
+        FormInfo target = BaseEntity.copy(source, new FormInfo());
         assertEquals("F001", target.getFormCode());
         assertEquals("表单一", target.getFormName());
 
         // copyIfNotNull null 源语义：直接返回 null（BaseEntity 内置约定）
-        assertNull(BaseEntity.copyIfNotNull(null, new Form()));
+        assertNull(BaseEntity.copyIfNotNull(null, new FormInfo()));
     }
 
     @Test

@@ -2,14 +2,14 @@ package com.wkclz.micro.form.rest;
 
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.base.R;
-import com.wkclz.micro.form.bean.entity.Form;
-import com.wkclz.micro.form.bean.req.FormCreateReq;
-import com.wkclz.micro.form.bean.req.FormInfoReq;
-import com.wkclz.micro.form.bean.req.FormPageReq;
-import com.wkclz.micro.form.bean.req.FormUpdateReq;
-import com.wkclz.micro.form.bean.resp.FormResp;
+import com.wkclz.micro.form.bean.entity.FormInfo;
+import com.wkclz.micro.form.bean.req.FormInfoCreateReq;
+import com.wkclz.micro.form.bean.req.FormInfoInfoReq;
+import com.wkclz.micro.form.bean.req.FormInfoPageReq;
+import com.wkclz.micro.form.bean.req.FormInfoUpdateReq;
+import com.wkclz.micro.form.bean.resp.FormInfoResp;
 import com.wkclz.micro.form.cache.FormCache;
-import com.wkclz.micro.form.service.FormService;
+import com.wkclz.micro.form.service.FormInfoService;
 import com.wkclz.web.bean.RemoveReq;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,18 +30,18 @@ import static org.mockito.Mockito.when;
  * 表单管理 REST 单元测试：分页/详情/创建/修改/删除，及缓存广播时机（update/remove 刷新、create 不刷新）
  */
 @ExtendWith(MockitoExtension.class)
-class FormRestTest {
+class FormInfoRestTest {
 
     @Mock
     private FormCache formCache;
     @Mock
-    private FormService formService;
+    private FormInfoService formInfoService;
 
     @InjectMocks
-    private FormRest formRest;
+    private FormInfoRest formRest;
 
-    private Form form(String formCode) {
-        Form form = new Form();
+    private FormInfo form(String formCode) {
+        FormInfo form = new FormInfo();
         form.setId(1L);
         form.setFormCode(formCode);
         form.setFormName("表单");
@@ -51,9 +51,9 @@ class FormRestTest {
 
     @Test
     void formPageShouldConvertToResp() {
-        when(formService.getFormPage(any(Form.class))).thenReturn(PageData.of(List.of(form("F1")), 1L));
+        when(formInfoService.getFormPage(any(FormInfo.class))).thenReturn(PageData.of(List.of(form("F1")), 1L));
 
-        R<PageData<FormResp>> result = formRest.formPage(new FormPageReq());
+        R<PageData<FormInfoResp>> result = formRest.formPage(new FormInfoPageReq());
 
         assertEquals(1, result.getData().getRecords().size());
         assertEquals("F1", result.getData().getRecords().get(0).getFormCode());
@@ -61,23 +61,23 @@ class FormRestTest {
 
     @Test
     void formInfoShouldReturnResp() {
-        when(formService.getFormInfo(1L)).thenReturn(form("F1"));
+        when(formInfoService.getFormInfo(1L)).thenReturn(form("F1"));
 
-        FormInfoReq req = new FormInfoReq();
+        FormInfoInfoReq req = new FormInfoInfoReq();
         req.setId(1L);
-        R<FormResp> result = formRest.formInfo(req);
+        R<FormInfoResp> result = formRest.formInfo(req);
 
         assertEquals("F1", result.getData().getFormCode());
     }
 
     @Test
     void formCreateShouldNotClearCache() {
-        when(formService.create(any(Form.class))).thenReturn(form("F1"));
+        when(formInfoService.create(any(FormInfo.class))).thenReturn(form("F1"));
 
-        FormCreateReq req = new FormCreateReq();
+        FormInfoCreateReq req = new FormInfoCreateReq();
         req.setFormCode("F1");
         req.setFormName("表单");
-        R<FormResp> result = formRest.formCreate(req);
+        R<FormInfoResp> result = formRest.formCreate(req);
 
         assertNotNull(result.getData());
         verify(formCache, never()).clearCache();
@@ -85,12 +85,12 @@ class FormRestTest {
 
     @Test
     void formUpdateShouldClearCache() {
-        when(formService.update(any(Form.class))).thenReturn(form("F1"));
+        when(formInfoService.update(any(FormInfo.class))).thenReturn(form("F1"));
 
-        FormUpdateReq req = new FormUpdateReq();
+        FormInfoUpdateReq req = new FormInfoUpdateReq();
         req.setId(1L);
         req.setFormName("新名称");
-        R<FormResp> result = formRest.formUpdate(req);
+        R<FormInfoResp> result = formRest.formUpdate(req);
 
         assertEquals("F1", result.getData().getFormCode());
         verify(formCache).clearCache();
@@ -98,7 +98,7 @@ class FormRestTest {
 
     @Test
     void formRemoveShouldClearCache() {
-        when(formService.remove(1L)).thenReturn(1);
+        when(formInfoService.remove(1L)).thenReturn(1);
 
         RemoveReq req = new RemoveReq();
         req.setId(1L);

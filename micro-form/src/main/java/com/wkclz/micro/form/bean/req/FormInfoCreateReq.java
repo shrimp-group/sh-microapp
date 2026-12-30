@@ -6,7 +6,7 @@ import lombok.Data;
 
 @Data
 @Schema(description = "表单创建请求（自动创建 v1 草稿版本）")
-public class FormCreateReq {
+public class FormInfoCreateReq {
 
     @NotBlank(message = "表单编码不能为空")
     @Schema(description = "表单编码")

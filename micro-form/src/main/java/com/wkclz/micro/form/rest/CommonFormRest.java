@@ -4,15 +4,15 @@ import com.wkclz.core.base.PageData;
 import com.wkclz.core.base.R;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.form.bean.dto.FormCacheDto;
-import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.entity.FormInfo;
 import com.wkclz.micro.form.bean.req.CommonFormDetailReq;
 import com.wkclz.micro.form.bean.req.CommonFormPageReq;
 import com.wkclz.micro.form.bean.req.DataSubmitReq;
 import com.wkclz.micro.form.bean.resp.CommonFormDetailResp;
-import com.wkclz.micro.form.bean.resp.FormResp;
+import com.wkclz.micro.form.bean.resp.FormInfoResp;
 import com.wkclz.micro.form.cache.FormCache;
 import com.wkclz.micro.form.service.FormDataService;
-import com.wkclz.micro.form.service.FormService;
+import com.wkclz.micro.form.service.FormInfoService;
 import com.wkclz.tool.utils.BeanUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -39,17 +39,17 @@ public class CommonFormRest {
     @Resource
     private FormCache formCache;
     @Resource
-    private FormService formService;
+    private FormInfoService formInfoService;
     @Resource
     private FormDataService formDataService;
 
     @Operation(summary = "16.通用表单-分页", description = "启用中表单分页查询，供客户端表单选择")
     @GetMapping(Route.COMMON_FORM_PAGE)
-    public R<PageData<FormResp>> commonFormPage(@Valid CommonFormPageReq req) {
+    public R<PageData<FormInfoResp>> commonFormPage(@Valid CommonFormPageReq req) {
         log.info("通用表单分页查询, req={}", req);
-        Form query = BeanUtil.cp(req, Form.class);
-        PageData<Form> page = formService.getEnabledFormPage(query);
-        PageData<FormResp> newPage = page.convert(FormResp.class);
+        FormInfo query = BeanUtil.cp(req, FormInfo.class);
+        PageData<FormInfo> page = formInfoService.getEnabledFormPage(query);
+        PageData<FormInfoResp> newPage = page.convert(FormInfoResp.class);
         return R.ok(newPage);
     }
 
@@ -57,7 +57,7 @@ public class CommonFormRest {
     @GetMapping(Route.COMMON_FORM_DETAIL)
     public R<CommonFormDetailResp> commonFormDetail(@Valid CommonFormDetailReq req) {
         log.info("通用表单渲染定义查询, req={}", req);
-        Form form = formService.getEnabledForm(req.getFormCode());
+        FormInfo form = formInfoService.getEnabledForm(req.getFormCode());
         FormCacheDto cached = formCache.getPublishedForm(req.getFormCode());
         if (cached == null) {
             throw ValidationException.of("表单暂无已发布版本: " + req.getFormCode());

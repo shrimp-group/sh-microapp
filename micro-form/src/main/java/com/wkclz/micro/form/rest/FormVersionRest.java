@@ -3,7 +3,7 @@ package com.wkclz.micro.form.rest;
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.base.R;
 import com.wkclz.micro.form.bean.entity.FormVersion;
-import com.wkclz.micro.form.bean.req.FormInfoReq;
+import com.wkclz.micro.form.bean.req.FormInfoInfoReq;
 import com.wkclz.micro.form.bean.req.VersionCreateReq;
 import com.wkclz.micro.form.bean.req.VersionPageReq;
 import com.wkclz.micro.form.bean.resp.VersionResp;
@@ -48,7 +48,7 @@ public class FormVersionRest {
 
     @Operation(summary = "7.版本-详情", description = "按ID查询版本详情，携带字段集（历史版本查看共用）")
     @GetMapping(Route.VERSION_INFO)
-    public R<VersionResp> versionInfo(@Valid FormInfoReq req) {
+    public R<VersionResp> versionInfo(@Valid FormInfoInfoReq req) {
         log.info("版本详情查询, req={}", req);
         FormVersionService.VersionInfo info = formVersionService.getVersionInfo(req.getId());
         VersionResp resp = toResp(info.version());

@@ -4,7 +4,7 @@ import com.wkclz.micro.form.bean.dto.FormCacheDto;
 import com.wkclz.micro.form.bean.entity.FormField;
 import com.wkclz.micro.form.bean.entity.FormVersion;
 import com.wkclz.micro.form.mapper.FormFieldMapper;
-import com.wkclz.micro.form.mapper.FormMapper;
+import com.wkclz.micro.form.mapper.FormInfoMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +36,7 @@ import static org.mockito.Mockito.when;
 class FormCacheTest {
 
     @Mock
-    private FormMapper formMapper;
+    private FormInfoMapper formInfoMapper;
     @Mock
     private FormFieldMapper formFieldMapper;
     @Mock
@@ -49,7 +49,7 @@ class FormCacheTest {
     @BeforeEach
     void setUp() {
         formCache = new FormCache();
-        ReflectionTestUtils.setField(formCache, "formMapper", formMapper);
+        ReflectionTestUtils.setField(formCache, "formInfoMapper", formInfoMapper);
         ReflectionTestUtils.setField(formCache, "formFieldMapper", formFieldMapper);
         ReflectionTestUtils.setField(formCache, "stringRedisTemplate", stringRedisTemplate);
         resetStaticCache();
@@ -91,7 +91,7 @@ class FormCacheTest {
 
     @Test
     void getPublishedFormShouldLoadOnInitAndGroupFields() {
-        when(formMapper.getPublished4Cache()).thenReturn(List.of(
+        when(formInfoMapper.getPublished4Cache()).thenReturn(List.of(
                 publishedVersion("F1", 2),
                 publishedVersion("F2", 1)));
         when(formFieldMapper.getPublished4Cache()).thenReturn(List.of(field("F1", "userName")));
@@ -108,7 +108,7 @@ class FormCacheTest {
 
     @Test
     void getPublishedFormShouldReturnEmptyMapWhenNoPublishedForm() {
-        when(formMapper.getPublished4Cache()).thenReturn(List.of());
+        when(formInfoMapper.getPublished4Cache()).thenReturn(List.of());
 
         assertNull(formCache.getPublishedForm("F1"));
         assertNotNull(ReflectionTestUtils.getField(FormCache.class, "CACHE_FORM"));
@@ -121,13 +121,13 @@ class FormCacheTest {
         ReflectionTestUtils.setField(FormCache.class, "CACHE_FORM", Map.of("F1", cached));
 
         assertSame(cached, formCache.getPublishedForm("F1"));
-        verify(formMapper, never()).getPublished4Cache();
+        verify(formInfoMapper, never()).getPublished4Cache();
     }
 
     @Test
     void clearCacheShouldWriteRedisFlagAndReinit() {
         mockRedisOps();
-        when(formMapper.getPublished4Cache()).thenReturn(List.of());
+        when(formInfoMapper.getPublished4Cache()).thenReturn(List.of());
 
         formCache.clearCache();
 
@@ -138,7 +138,7 @@ class FormCacheTest {
 
     @Test
     void autoReflashShouldInitWhenLocalCacheEmpty() {
-        when(formMapper.getPublished4Cache()).thenReturn(List.of());
+        when(formInfoMapper.getPublished4Cache()).thenReturn(List.of());
 
         formCache.autoReflash();
 
@@ -154,7 +154,7 @@ class FormCacheTest {
 
         formCache.autoReflash();
 
-        verify(formMapper, never()).getPublished4Cache();
+        verify(formInfoMapper, never()).getPublished4Cache();
     }
 
     @Test
@@ -167,7 +167,7 @@ class FormCacheTest {
 
         formCache.autoReflash();
 
-        verify(formMapper, never()).getPublished4Cache();
+        verify(formInfoMapper, never()).getPublished4Cache();
     }
 
     @Test
@@ -181,7 +181,7 @@ class FormCacheTest {
 
         formCache.autoReflash();
 
-        verify(formMapper, never()).getPublished4Cache();
+        verify(formInfoMapper, never()).getPublished4Cache();
     }
 
     @Test
@@ -194,7 +194,7 @@ class FormCacheTest {
 
         formCache.autoReflash();
 
-        verify(formMapper, never()).getPublished4Cache();
+        verify(formInfoMapper, never()).getPublished4Cache();
     }
 
     @Test
@@ -204,7 +204,7 @@ class FormCacheTest {
         ReflectionTestUtils.setField(FormCache.class, "CACHE_FORM", Map.of("F1", new FormCacheDto()));
         ReflectionTestUtils.setField(FormCache.class, "CACHE_TIME", now - 6_000);
         when(boundValueOps.get()).thenReturn(String.valueOf(now - 200));
-        when(formMapper.getPublished4Cache()).thenReturn(List.of(publishedVersion("F2", 3)));
+        when(formInfoMapper.getPublished4Cache()).thenReturn(List.of(publishedVersion("F2", 3)));
         when(formFieldMapper.getPublished4Cache()).thenReturn(List.of());
 
         formCache.autoReflash();

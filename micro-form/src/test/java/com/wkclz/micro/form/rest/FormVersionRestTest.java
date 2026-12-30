@@ -4,7 +4,7 @@ import com.wkclz.core.base.PageData;
 import com.wkclz.core.base.R;
 import com.wkclz.micro.form.bean.entity.FormField;
 import com.wkclz.micro.form.bean.entity.FormVersion;
-import com.wkclz.micro.form.bean.req.FormInfoReq;
+import com.wkclz.micro.form.bean.req.FormInfoInfoReq;
 import com.wkclz.micro.form.bean.req.VersionCreateReq;
 import com.wkclz.micro.form.bean.req.VersionPageReq;
 import com.wkclz.micro.form.bean.resp.VersionResp;
@@ -59,7 +59,7 @@ class FormVersionRestTest {
         when(formVersionService.getVersionInfo(1L)).thenReturn(new FormVersionService.VersionInfo(
             version(1L, 1, "DRAFT"), List.of(new FormField())));
 
-        FormInfoReq req = new FormInfoReq();
+        FormInfoInfoReq req = new FormInfoInfoReq();
         req.setId(1L);
         R<VersionResp> result = formVersionRest.versionInfo(req);
 

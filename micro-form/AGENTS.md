@@ -12,17 +12,17 @@ micro-form 是 sh-microapp 微应用集合中的动态表单引擎模块，提�
 ## 架构设计
 
 ```
-FormRest / FormVersionRest / FormFieldRest / FormDataRest   （管理端 15 端点）
+FormInfoRest / FormVersionRest / FormFieldRest / FormDataRest   （管理端 15 端点）
 CommonFormRest                                              （客户端 3 端点）
     ↓
-FormService / FormVersionService / FormFieldService / FormDataService
+FormInfoService / FormVersionService / FormFieldService / FormDataService
     ↓                                   ↓
 FormCache（form_code → 当前发布版本+字段集）   FieldValidator（提交校验，fail-fast）
 （Redis 时间戳 sh:micro:form:cache:time
   + 本地 Map，12s 轮询 + 5s 防抖）
     ↓
-FormMapper / FormVersionMapper / FormFieldMapper / FormDataMapper
-（form / form_version / form_field / form_data）
+FormInfoMapper / FormVersionMapper / FormFieldMapper / FormDataMapper
+（form_info / form_version / form_field / form_data）
 ```
 
 ## 目录结构
@@ -32,10 +32,10 @@ src/main/java/com/wkclz/micro/form/
 ├── FormAutoConfig.java                    # 自动配置（@ComponentScan + @MapperScan）
 ├── bean/
 │   ├── dto/                               # FormCacheDto（缓存快照）/ FormDataDto（数据分页查询）
-│   ├── entity/                            # Form / FormVersion / FormField / FormData
+│   ├── entity/                            # FormInfo / FormVersion / FormField / FormData
 │   ├── enums/                             # FormStatusEnum / VersionStatusEnum / FieldTypeEnum
 │   ├── req/                               # 管理 + 客户端 Req（FieldSaveReq / DataSubmitReq 等）
-│   └── resp/                              # FormResp / VersionResp / DataInfoResp / CommonFormDetailResp
+│   └── resp/                              # FormInfoResp / VersionResp / DataInfoResp / CommonFormDetailResp
 ├── cache/
 │   └── FormCache.java                     # 表单发布缓存（sh:micro:form:cache:time）
 ├── helper/
@@ -43,12 +43,12 @@ src/main/java/com/wkclz/micro/form/
 ├── mapper/                                # 4 个 Mapper（驼峰自动映射）
 ├── rest/
 │   ├── Route.java                         # 路由常量（@Router 注解）
-│   ├── FormRest.java                      # 表单管理
+│   ├── FormInfoRest.java                  # 表单管理
 │   ├── FormVersionRest.java               # 版本状态机
 │   ├── FormFieldRest.java                 # 字段设计
 │   ├── FormDataRest.java                  # 数据实例管理
 │   └── CommonFormRest.java                # 客户端接入
-├── service/                               # FormService / FormVersionService / FormFieldService / FormDataService
+├── service/                               # FormInfoService / FormVersionService / FormFieldService / FormDataService
 └── utils/
     └── JsonUtils.java                     # Jackson 3 共用 ObjectMapper（解析失败回退空值）
 
@@ -59,11 +59,11 @@ resources：META-INF/spring/...AutoConfiguration.imports、mapper/*.xml、sql/mi
 
 | 分组 | 方法 | 路径 | 说明 |
 |------|------|------|------|
-| 表单管理 | GET | `/form/page` | 表单分页 |
-| 表单管理 | GET | `/form/info` | 表单详情 |
-| 表单管理 | POST | `/form/create` | 创建表单，自动产生 v1 草稿 |
-| 表单管理 | POST | `/form/update` | 更新表单（改名/启停，编码不可变更），变更后广播缓存刷新 |
-| 表单管理 | POST | `/form/remove` | 删除表单（有数据实例禁删），级联删除字段集与全部版本 |
+| 表单管理 | GET | `/form/info/page` | 表单分页 |
+| 表单管理 | GET | `/form/info/detail` | 表单详情 |
+| 表单管理 | POST | `/form/info/create` | 创建表单，自动产生 v1 草稿 |
+| 表单管理 | POST | `/form/info/update` | 更新表单（改名/启停，编码不可变更），变更后广播缓存刷新 |
+| 表单管理 | POST | `/form/info/remove` | 删除表单（有数据实例禁删），级联删除字段集与全部版本 |
 | 版本管理 | GET | `/form/version/page` | 版本分页（业务版本号倒序） |
 | 版本管理 | GET | `/form/version/info` | 版本详情（含字段集，历史版本查看共用） |
 | 版本管理 | POST | `/form/version/create` | 开新草稿（version=max+1，同一表单同时仅一个 DRAFT） |
@@ -120,12 +120,12 @@ resources：META-INF/spring/...AutoConfiguration.imports、mapper/*.xml、sql/mi
 
 | 表名 | 实体 | 关键列 | 说明 |
 |------|------|--------|------|
-| `form` | Form | form_code（UK 含 deleted）、form_name、form_status（ENABLED/DISABLED）、current_version | 表单主表，current_version 未发布为 0 |
+| `form_info` | FormInfo | form_code（UK 含 deleted）、form_name、form_status（ENABLED/DISABLED）、current_version | 表单主表，current_version 未发布为 0 |
 | `form_version` | FormVersion | form_code、form_version（业务版本号列，UK：form_code+form_version+deleted）、version_status、publish_time、publish_by | 版本子表；框架乐观锁占用标准列 `version`，业务版本列物理名为 **form_version**；JSON 契约层（Req/Resp）字段名仍为 `version` |
 | `form_field` | FormField | form_code、form_version、field_code（UK 四元组含 deleted）、field_name、field_type、label、placeholder、required、default_value、dict_type、props_json | 字段随版本存储 |
 | `form_data` | FormData | form_code、form_version、data_json（longtext） | 数据实例，提交人/时间复用 create_by/create_time |
 
-均含 BaseEntity 标准字段（tenant_code/sort/审计字段/version/deleted）。旧表 mdm_form / mdm_form_item 弃用，删表语句以注释附于 DDL 脚本尾部。
+均含 BaseEntity 标准字段（tenant_code/sort/审计字段/version/deleted）。旧表 form / mdm_form / mdm_form_item 弃用，删表语句以注释附于 DDL 脚本尾部。
 
 ## 依赖关系
 

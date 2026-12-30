@@ -16,11 +16,11 @@ public interface Route {
     String PREFIX = "/micro-form";
 
 
-    String FORM_PAGE = "/form/page";
-    String FORM_INFO = "/form/info";
-    String FORM_CREATE = "/form/create";
-    String FORM_UPDATE = "/form/update";
-    String FORM_REMOVE = "/form/remove";
+    String FORM_INFO_PAGE = "/form/info/page";
+    String FORM_INFO_DETAIL = "/form/info/detail";
+    String FORM_INFO_CREATE = "/form/info/create";
+    String FORM_INFO_UPDATE = "/form/info/update";
+    String FORM_INFO_REMOVE = "/form/info/remove";
 
 
     String VERSION_PAGE = "/form/version/page";

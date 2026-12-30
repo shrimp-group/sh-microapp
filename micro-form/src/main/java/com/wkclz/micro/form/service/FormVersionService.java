@@ -3,7 +3,7 @@ package com.wkclz.micro.form.service;
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.core.identity.IdentityContext;
-import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.entity.FormInfo;
 import com.wkclz.micro.form.bean.entity.FormData;
 import com.wkclz.micro.form.bean.entity.FormField;
 import com.wkclz.micro.form.bean.entity.FormVersion;
@@ -11,7 +11,7 @@ import com.wkclz.micro.form.bean.enums.VersionStatusEnum;
 import com.wkclz.micro.form.cache.FormCache;
 import com.wkclz.micro.form.mapper.FormDataMapper;
 import com.wkclz.micro.form.mapper.FormFieldMapper;
-import com.wkclz.micro.form.mapper.FormMapper;
+import com.wkclz.micro.form.mapper.FormInfoMapper;
 import com.wkclz.micro.form.mapper.FormVersionMapper;
 import com.wkclz.mybatis.helper.PageQuery;
 import com.wkclz.mybatis.service.BaseService;
@@ -38,7 +38,7 @@ public class FormVersionService extends BaseService<FormVersion, FormVersionMapp
     @Resource
     private FormCache formCache;
     @Resource
-    private FormMapper formMapper;
+    private FormInfoMapper formInfoMapper;
     @Resource
     private FormDataMapper formDataMapper;
     @Resource
@@ -65,9 +65,9 @@ public class FormVersionService extends BaseService<FormVersion, FormVersionMapp
         if (formCode == null || formCode.isBlank()) {
             throw ValidationException.of("表单编码不能为空");
         }
-        Form formQuery = new Form();
+        FormInfo formQuery = new FormInfo();
         formQuery.setFormCode(formCode);
-        Form form = formMapper.selectOneByEntity(formQuery);
+        FormInfo form = formInfoMapper.selectOneByEntity(formQuery);
         if (form == null) {
             throw ValidationException.of("表单不存在: " + formCode);
         }
@@ -117,14 +117,14 @@ public class FormVersionService extends BaseService<FormVersion, FormVersionMapp
         }
         mapper.archivePublished(version.getFormCode());
 
-        Form formQuery = new Form();
+        FormInfo formQuery = new FormInfo();
         formQuery.setFormCode(version.getFormCode());
-        Form form = formMapper.selectOneByEntity(formQuery);
+        FormInfo form = formInfoMapper.selectOneByEntity(formQuery);
         if (form == null) {
             throw ValidationException.of("表单不存在: " + version.getFormCode());
         }
         form.setCurrentVersion(version.getFormVersion());
-        formMapper.updateById(form);
+        formInfoMapper.updateById(form);
 
         formCache.clearCache();
         log.info("版本发布成功, formCode={}, formVersion={}", version.getFormCode(), version.getFormVersion());

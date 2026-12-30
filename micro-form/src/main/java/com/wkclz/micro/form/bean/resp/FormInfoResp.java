@@ -7,7 +7,7 @@ import java.time.LocalDateTime;
 
 @Data
 @Schema(description = "表单信息响应")
-public class FormResp {
+public class FormInfoResp {
 
     @Schema(description = "主键ID")
     private Long id;

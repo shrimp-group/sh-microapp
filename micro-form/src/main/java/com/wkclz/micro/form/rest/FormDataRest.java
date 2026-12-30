@@ -5,7 +5,7 @@ import com.wkclz.core.base.R;
 import com.wkclz.micro.form.bean.dto.FormDataDto;
 import com.wkclz.micro.form.bean.entity.FormData;
 import com.wkclz.micro.form.bean.req.DataPageReq;
-import com.wkclz.micro.form.bean.req.FormInfoReq;
+import com.wkclz.micro.form.bean.req.FormInfoInfoReq;
 import com.wkclz.micro.form.bean.resp.DataInfoResp;
 import com.wkclz.micro.form.service.FormDataService;
 import com.wkclz.tool.utils.BeanUtil;
@@ -54,7 +54,7 @@ public class FormDataRest {
 
     @Operation(summary = "14.数据-详情", description = "按ID查询数据详情，携带该版本字段元数据供前端按 label 渲染")
     @GetMapping(Route.DATA_INFO)
-    public R<DataInfoResp> dataInfo(@Valid FormInfoReq req) {
+    public R<DataInfoResp> dataInfo(@Valid FormInfoInfoReq req) {
         log.info("数据实例详情查询, req={}", req);
         FormDataService.DataDetail detail = formDataService.getDataInfo(req.getId());
         DataInfoResp resp = toResp(detail.data());

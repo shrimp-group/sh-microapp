@@ -3,7 +3,7 @@ package com.wkclz.micro.form.service;
 import com.github.pagehelper.Page;
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.exception.ValidationException;
-import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.entity.FormInfo;
 import com.wkclz.micro.form.bean.entity.FormData;
 import com.wkclz.micro.form.bean.entity.FormField;
 import com.wkclz.micro.form.bean.entity.FormVersion;
@@ -11,7 +11,7 @@ import com.wkclz.micro.form.bean.enums.FormStatusEnum;
 import com.wkclz.micro.form.bean.enums.VersionStatusEnum;
 import com.wkclz.micro.form.mapper.FormDataMapper;
 import com.wkclz.micro.form.mapper.FormFieldMapper;
-import com.wkclz.micro.form.mapper.FormMapper;
+import com.wkclz.micro.form.mapper.FormInfoMapper;
 import com.wkclz.micro.form.mapper.FormVersionMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,10 +38,10 @@ import static org.mockito.Mockito.when;
  * mapper 字段声明在 BaseService 父类（泛型字段），@InjectMocks 无法注入，改为手动反射注入
  */
 @ExtendWith(MockitoExtension.class)
-class FormServiceTest {
+class FormInfoServiceTest {
 
     @Mock
-    private FormMapper mapper;
+    private FormInfoMapper mapper;
     @Mock
     private FormDataMapper formDataMapper;
     @Mock
@@ -49,19 +49,19 @@ class FormServiceTest {
     @Mock
     private FormVersionMapper formVersionMapper;
 
-    private FormService formService;
+    private FormInfoService formInfoService;
 
     @BeforeEach
     void setUp() {
-        formService = new FormService();
-        ReflectionTestUtils.setField(formService, "mapper", mapper);
-        ReflectionTestUtils.setField(formService, "formDataMapper", formDataMapper);
-        ReflectionTestUtils.setField(formService, "formFieldMapper", formFieldMapper);
-        ReflectionTestUtils.setField(formService, "formVersionMapper", formVersionMapper);
+        formInfoService = new FormInfoService();
+        ReflectionTestUtils.setField(formInfoService, "mapper", mapper);
+        ReflectionTestUtils.setField(formInfoService, "formDataMapper", formDataMapper);
+        ReflectionTestUtils.setField(formInfoService, "formFieldMapper", formFieldMapper);
+        ReflectionTestUtils.setField(formInfoService, "formVersionMapper", formVersionMapper);
     }
 
-    private Form form(String formCode) {
-        Form form = new Form();
+    private FormInfo form(String formCode) {
+        FormInfo form = new FormInfo();
         form.setId(1L);
         form.setFormCode(formCode);
         form.setFormName("表单");
@@ -73,12 +73,12 @@ class FormServiceTest {
 
     @Test
     void getFormPageShouldReturnPageData() {
-        Page<Form> page = new Page<>(1, 10);
+        Page<FormInfo> page = new Page<>(1, 10);
         page.add(form("F1"));
         page.setTotal(1);
-        when(mapper.getFormList(any(Form.class))).thenReturn(page);
+        when(mapper.getFormList(any(FormInfo.class))).thenReturn(page);
 
-        PageData<Form> result = formService.getFormPage(new Form());
+        PageData<FormInfo> result = formInfoService.getFormPage(new FormInfo());
 
         assertEquals(1, result.getRecords().size());
         assertEquals(1L, result.getTotal());
@@ -86,11 +86,11 @@ class FormServiceTest {
 
     @Test
     void getEnabledFormPageShouldReturnPageData() {
-        Page<Form> page = new Page<>(1, 10);
+        Page<FormInfo> page = new Page<>(1, 10);
         page.setTotal(0);
-        when(mapper.getEnabledFormList(any(Form.class))).thenReturn(page);
+        when(mapper.getEnabledFormList(any(FormInfo.class))).thenReturn(page);
 
-        PageData<Form> result = formService.getEnabledFormPage(new Form());
+        PageData<FormInfo> result = formInfoService.getEnabledFormPage(new FormInfo());
 
         assertEquals(0, result.getRecords().size());
     }
@@ -99,7 +99,7 @@ class FormServiceTest {
     void getFormInfoShouldThrowWhenAbsent() {
         when(mapper.selectById(1L)).thenReturn(null);
 
-        ValidationException ex = assertThrows(ValidationException.class, () -> formService.getFormInfo(1L));
+        ValidationException ex = assertThrows(ValidationException.class, () -> formInfoService.getFormInfo(1L));
         assertEquals("表单不存在: 1", ex.getMessage());
     }
 
@@ -107,41 +107,41 @@ class FormServiceTest {
     void getFormInfoShouldReturnForm() {
         when(mapper.selectById(1L)).thenReturn(form("F1"));
 
-        assertNotNull(formService.getFormInfo(1L));
+        assertNotNull(formInfoService.getFormInfo(1L));
     }
 
     @Test
     void createShouldRejectBlankCodeAndName() {
-        Form blankCode = new Form();
+        FormInfo blankCode = new FormInfo();
         blankCode.setFormName("表单");
-        ValidationException codeEx = assertThrows(ValidationException.class, () -> formService.create(blankCode));
+        ValidationException codeEx = assertThrows(ValidationException.class, () -> formInfoService.create(blankCode));
         assertEquals("表单编码不能为空", codeEx.getMessage());
 
-        Form blankName = new Form();
+        FormInfo blankName = new FormInfo();
         blankName.setFormCode("F1");
-        ValidationException nameEx = assertThrows(ValidationException.class, () -> formService.create(blankName));
+        ValidationException nameEx = assertThrows(ValidationException.class, () -> formInfoService.create(blankName));
         assertEquals("表单名称不能为空", nameEx.getMessage());
     }
 
     @Test
     void createShouldThrowWhenFormCodeTaken() {
-        when(mapper.selectOneByEntity(any(Form.class))).thenReturn(form("F1"));
+        when(mapper.selectOneByEntity(any(FormInfo.class))).thenReturn(form("F1"));
 
-        Form param = new Form();
+        FormInfo param = new FormInfo();
         param.setFormCode("F1");
         param.setFormName("表单");
-        ValidationException ex = assertThrows(ValidationException.class, () -> formService.create(param));
+        ValidationException ex = assertThrows(ValidationException.class, () -> formInfoService.create(param));
         assertEquals("表单编码已存在: F1", ex.getMessage());
     }
 
     @Test
     void createShouldInsertFormAndV1Draft() {
-        when(mapper.selectOneByEntity(any(Form.class))).thenReturn(null);
+        when(mapper.selectOneByEntity(any(FormInfo.class))).thenReturn(null);
 
-        Form param = new Form();
+        FormInfo param = new FormInfo();
         param.setFormCode("F1");
         param.setFormName("表单");
-        Form created = formService.create(param);
+        FormInfo created = formInfoService.create(param);
 
         assertEquals(FormStatusEnum.ENABLED.name(), created.getFormStatus());
         assertEquals(0, created.getCurrentVersion());
@@ -155,9 +155,9 @@ class FormServiceTest {
     void updateShouldThrowWhenAbsent() {
         when(mapper.selectById(1L)).thenReturn(null);
 
-        Form param = new Form();
+        FormInfo param = new FormInfo();
         param.setId(1L);
-        ValidationException ex = assertThrows(ValidationException.class, () -> formService.update(param));
+        ValidationException ex = assertThrows(ValidationException.class, () -> formInfoService.update(param));
         assertEquals("表单不存在: 1", ex.getMessage());
     }
 
@@ -165,23 +165,23 @@ class FormServiceTest {
     void updateShouldThrowWhenStatusInvalid() {
         when(mapper.selectById(1L)).thenReturn(form("F1"));
 
-        Form param = new Form();
+        FormInfo param = new FormInfo();
         param.setId(1L);
         param.setFormStatus("DELETED");
-        ValidationException ex = assertThrows(ValidationException.class, () -> formService.update(param));
+        ValidationException ex = assertThrows(ValidationException.class, () -> formInfoService.update(param));
         assertEquals("非法的表单状态: DELETED", ex.getMessage());
     }
 
     @Test
     void updateShouldApplyNameAndStatus() {
         when(mapper.selectById(1L)).thenReturn(form("F1"));
-        when(mapper.updateById(any(Form.class))).thenReturn(1);
+        when(mapper.updateById(any(FormInfo.class))).thenReturn(1);
 
-        Form param = new Form();
+        FormInfo param = new FormInfo();
         param.setId(1L);
         param.setFormName("新名称");
         param.setFormStatus(FormStatusEnum.DISABLED.name());
-        Form updated = formService.update(param);
+        FormInfo updated = formInfoService.update(param);
 
         assertEquals("新名称", updated.getFormName());
         assertEquals(FormStatusEnum.DISABLED.name(), updated.getFormStatus());
@@ -190,13 +190,13 @@ class FormServiceTest {
 
     @Test
     void updateShouldKeepFieldsWhenParamsNull() {
-        Form old = form("F1");
+        FormInfo old = form("F1");
         when(mapper.selectById(1L)).thenReturn(old);
-        when(mapper.updateById(any(Form.class))).thenReturn(1);
+        when(mapper.updateById(any(FormInfo.class))).thenReturn(1);
 
-        Form param = new Form();
+        FormInfo param = new FormInfo();
         param.setId(1L);
-        formService.update(param);
+        formInfoService.update(param);
 
         // 未提交改名/启停：保留库中原值
         assertEquals("表单", old.getFormName());
@@ -206,11 +206,11 @@ class FormServiceTest {
     @Test
     void updateShouldThrowWhenOptimisticLockMissed() {
         when(mapper.selectById(1L)).thenReturn(form("F1"));
-        when(mapper.updateById(any(Form.class))).thenReturn(0);
+        when(mapper.updateById(any(FormInfo.class))).thenReturn(0);
 
-        Form param = new Form();
+        FormInfo param = new FormInfo();
         param.setId(1L);
-        ValidationException ex = assertThrows(ValidationException.class, () -> formService.update(param));
+        ValidationException ex = assertThrows(ValidationException.class, () -> formInfoService.update(param));
         assertEquals("表单正在被其他操作处理，请刷新后重试", ex.getMessage());
     }
 
@@ -218,7 +218,7 @@ class FormServiceTest {
     void removeShouldThrowWhenAbsent() {
         when(mapper.selectById(1L)).thenReturn(null);
 
-        ValidationException ex = assertThrows(ValidationException.class, () -> formService.remove(1L));
+        ValidationException ex = assertThrows(ValidationException.class, () -> formInfoService.remove(1L));
         assertEquals("表单不存在: 1", ex.getMessage());
     }
 
@@ -227,7 +227,7 @@ class FormServiceTest {
         when(mapper.selectById(1L)).thenReturn(form("F1"));
         when(formDataMapper.selectCountByEntity(any(FormData.class))).thenReturn(2L);
 
-        ValidationException ex = assertThrows(ValidationException.class, () -> formService.remove(1L));
+        ValidationException ex = assertThrows(ValidationException.class, () -> formInfoService.remove(1L));
         assertEquals("表单已产生数据实例，请先清理数据后再删除", ex.getMessage());
         verify(formFieldMapper, never()).deleteByIds(anyList());
     }
@@ -245,7 +245,7 @@ class FormServiceTest {
         when(formVersionMapper.selectByEntity(any(FormVersion.class))).thenReturn(List.of(version));
         when(mapper.deleteById(1L)).thenReturn(1);
 
-        Integer removed = formService.remove(1L);
+        Integer removed = formInfoService.remove(1L);
 
         assertEquals(1, removed);
         verify(formFieldMapper).deleteByIds(List.of(11L));
@@ -261,7 +261,7 @@ class FormServiceTest {
         when(formVersionMapper.selectByEntity(any(FormVersion.class))).thenReturn(List.of());
         when(mapper.deleteById(1L)).thenReturn(1);
 
-        formService.remove(1L);
+        formInfoService.remove(1L);
 
         verify(formFieldMapper, never()).deleteByIds(anyList());
         verify(formVersionMapper, never()).deleteByIds(anyList());
@@ -269,21 +269,21 @@ class FormServiceTest {
 
     @Test
     void getEnabledFormShouldThrowWhenAbsentOrDisabled() {
-        when(mapper.selectOneByEntity(any(Form.class))).thenReturn(null);
-        ValidationException absent = assertThrows(ValidationException.class, () -> formService.getEnabledForm("F404"));
+        when(mapper.selectOneByEntity(any(FormInfo.class))).thenReturn(null);
+        ValidationException absent = assertThrows(ValidationException.class, () -> formInfoService.getEnabledForm("F404"));
         assertEquals("表单不存在或已停用: F404", absent.getMessage());
 
-        Form disabled = form("F1");
+        FormInfo disabled = form("F1");
         disabled.setFormStatus(FormStatusEnum.DISABLED.name());
-        when(mapper.selectOneByEntity(any(Form.class))).thenReturn(disabled);
-        assertThrows(ValidationException.class, () -> formService.getEnabledForm("F1"));
+        when(mapper.selectOneByEntity(any(FormInfo.class))).thenReturn(disabled);
+        assertThrows(ValidationException.class, () -> formInfoService.getEnabledForm("F1"));
     }
 
     @Test
     void getEnabledFormShouldReturnEnabledForm() {
-        when(mapper.selectOneByEntity(any(Form.class))).thenReturn(form("F1"));
+        when(mapper.selectOneByEntity(any(FormInfo.class))).thenReturn(form("F1"));
 
-        Form result = formService.getEnabledForm("F1");
+        FormInfo result = formInfoService.getEnabledForm("F1");
 
         assertEquals("F1", result.getFormCode());
     }

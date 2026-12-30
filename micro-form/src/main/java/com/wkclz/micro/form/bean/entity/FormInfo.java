@@ -6,12 +6,12 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 /**
- * 表单主表（form）
+ * 表单主表（form_info）
  */
 
 @Data
 @EqualsAndHashCode(callSuper = false)
-public class Form extends BaseEntity {
+public class FormInfo extends BaseEntity {
 
     /**
      * 表单编码

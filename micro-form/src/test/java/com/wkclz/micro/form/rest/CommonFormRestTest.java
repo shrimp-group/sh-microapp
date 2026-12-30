@@ -4,16 +4,16 @@ import com.wkclz.core.base.PageData;
 import com.wkclz.core.base.R;
 import com.wkclz.core.exception.ValidationException;
 import com.wkclz.micro.form.bean.dto.FormCacheDto;
-import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.entity.FormInfo;
 import com.wkclz.micro.form.bean.req.CommonFormDetailReq;
 import com.wkclz.micro.form.bean.req.CommonFormPageReq;
 import com.wkclz.micro.form.bean.req.DataSubmitReq;
 import com.wkclz.micro.form.bean.resp.CommonFormDetailResp;
-import com.wkclz.micro.form.bean.resp.FormResp;
+import com.wkclz.micro.form.bean.resp.FormInfoResp;
 import com.wkclz.micro.form.cache.FormCache;
 import com.wkclz.micro.form.bean.entity.FormField;
 import com.wkclz.micro.form.service.FormDataService;
-import com.wkclz.micro.form.service.FormService;
+import com.wkclz.micro.form.service.FormInfoService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -38,15 +38,15 @@ class CommonFormRestTest {
     @Mock
     private FormCache formCache;
     @Mock
-    private FormService formService;
+    private FormInfoService formInfoService;
     @Mock
     private FormDataService formDataService;
 
     @InjectMocks
     private CommonFormRest commonFormRest;
 
-    private Form form() {
-        Form form = new Form();
+    private FormInfo form() {
+        FormInfo form = new FormInfo();
         form.setId(1L);
         form.setFormCode("F1");
         form.setFormName("表单");
@@ -63,16 +63,16 @@ class CommonFormRestTest {
 
     @Test
     void commonFormPageShouldReturnEnabledForms() {
-        when(formService.getEnabledFormPage(any(Form.class))).thenReturn(PageData.of(List.of(form()), 1L));
+        when(formInfoService.getEnabledFormPage(any(FormInfo.class))).thenReturn(PageData.of(List.of(form()), 1L));
 
-        R<PageData<FormResp>> result = commonFormRest.commonFormPage(new CommonFormPageReq());
+        R<PageData<FormInfoResp>> result = commonFormRest.commonFormPage(new CommonFormPageReq());
 
         assertEquals(1, result.getData().getRecords().size());
     }
 
     @Test
     void commonFormDetailShouldThrowWhenNoPublishedVersion() {
-        when(formService.getEnabledForm("F1")).thenReturn(form());
+        when(formInfoService.getEnabledForm("F1")).thenReturn(form());
         when(formCache.getPublishedForm("F1")).thenReturn(null);
 
         CommonFormDetailReq req = new CommonFormDetailReq();
@@ -83,7 +83,7 @@ class CommonFormRestTest {
 
     @Test
     void commonFormDetailShouldReturnPublishedVersionWithFields() {
-        when(formService.getEnabledForm("F1")).thenReturn(form());
+        when(formInfoService.getEnabledForm("F1")).thenReturn(form());
         when(formCache.getPublishedForm("F1")).thenReturn(cacheDto());
 
         CommonFormDetailReq req = new CommonFormDetailReq();

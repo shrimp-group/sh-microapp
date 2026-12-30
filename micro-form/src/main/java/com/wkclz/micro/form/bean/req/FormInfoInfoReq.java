@@ -6,7 +6,7 @@ import lombok.Data;
 
 @Data
 @Schema(description = "表单详情请求")
-public class FormInfoReq {
+public class FormInfoInfoReq {
 
     @NotNull(message = "id 不能为空")
     @Schema(description = "主键ID")

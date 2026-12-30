@@ -8,7 +8,7 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 @Schema(description = "表单分页查询请求")
-public class FormPageReq extends PageReq {
+public class FormInfoPageReq extends PageReq {
 
     @Schema(description = "表单编码【精确匹配】")
     private String formCode;

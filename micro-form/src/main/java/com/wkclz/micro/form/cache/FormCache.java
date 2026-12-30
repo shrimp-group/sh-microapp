@@ -4,7 +4,7 @@ import com.wkclz.micro.form.bean.dto.FormCacheDto;
 import com.wkclz.micro.form.bean.entity.FormField;
 import com.wkclz.micro.form.bean.entity.FormVersion;
 import com.wkclz.micro.form.mapper.FormFieldMapper;
-import com.wkclz.micro.form.mapper.FormMapper;
+import com.wkclz.micro.form.mapper.FormInfoMapper;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -37,7 +37,7 @@ public class FormCache {
     private static Map<String, FormCacheDto> CACHE_FORM = null;
 
     @Resource
-    private FormMapper formMapper;
+    private FormInfoMapper formInfoMapper;
     @Resource
     private FormFieldMapper formFieldMapper;
     @Resource
@@ -102,7 +102,7 @@ public class FormCache {
         }
 
         Map<String, FormCacheDto> tmp = new HashMap<>();
-        List<FormVersion> published = formMapper.getPublished4Cache();
+        List<FormVersion> published = formInfoMapper.getPublished4Cache();
         if (CollectionUtils.isNotEmpty(published)) {
             List<FormField> fields = formFieldMapper.getPublished4Cache();
             Map<String, List<FormField>> fieldMap = fields.stream().collect(Collectors.groupingBy(FormField::getFormCode));

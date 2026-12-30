@@ -2,7 +2,7 @@ package com.wkclz.micro.form.service;
 
 import com.wkclz.core.base.PageData;
 import com.wkclz.core.exception.ValidationException;
-import com.wkclz.micro.form.bean.entity.Form;
+import com.wkclz.micro.form.bean.entity.FormInfo;
 import com.wkclz.micro.form.bean.entity.FormData;
 import com.wkclz.micro.form.bean.entity.FormField;
 import com.wkclz.micro.form.bean.entity.FormVersion;
@@ -10,7 +10,7 @@ import com.wkclz.micro.form.bean.enums.FormStatusEnum;
 import com.wkclz.micro.form.bean.enums.VersionStatusEnum;
 import com.wkclz.micro.form.mapper.FormDataMapper;
 import com.wkclz.micro.form.mapper.FormFieldMapper;
-import com.wkclz.micro.form.mapper.FormMapper;
+import com.wkclz.micro.form.mapper.FormInfoMapper;
 import com.wkclz.micro.form.mapper.FormVersionMapper;
 import com.wkclz.mybatis.helper.PageQuery;
 import com.wkclz.mybatis.service.BaseService;
@@ -27,7 +27,7 @@ import java.util.List;
 
 @Slf4j
 @Service
-public class FormService extends BaseService<Form, FormMapper> {
+public class FormInfoService extends BaseService<FormInfo, FormInfoMapper> {
 
     @Resource
     private FormDataMapper formDataMapper;
@@ -36,17 +36,17 @@ public class FormService extends BaseService<Form, FormMapper> {
     @Resource
     private FormVersionMapper formVersionMapper;
 
-    public PageData<Form> getFormPage(Form form) {
+    public PageData<FormInfo> getFormPage(FormInfo form) {
         return PageQuery.page(form, mapper::getFormList);
     }
 
     /** 客户端分页：仅启用中表单 */
-    public PageData<Form> getEnabledFormPage(Form form) {
+    public PageData<FormInfo> getEnabledFormPage(FormInfo form) {
         return PageQuery.page(form, mapper::getEnabledFormList);
     }
 
-    public Form getFormInfo(Long id) {
-        Form form = selectById(id);
+    public FormInfo getFormInfo(Long id) {
+        FormInfo form = selectById(id);
         if (form == null) {
             throw ValidationException.of("表单不存在: " + id);
         }
@@ -55,7 +55,7 @@ public class FormService extends BaseService<Form, FormMapper> {
 
     /** 创建表单：form_code 唯一，自动产生 version=1 的 DRAFT 版本，初始状态 ENABLED */
     @Transactional
-    public Form create(Form form) {
+    public FormInfo create(FormInfo form) {
         log.info("表单创建, formCode={}, formName={}", form.getFormCode(), form.getFormName());
         if (form.getFormCode() == null || form.getFormCode().isBlank()) {
             throw ValidationException.of("表单编码不能为空");
@@ -63,7 +63,7 @@ public class FormService extends BaseService<Form, FormMapper> {
         if (form.getFormName() == null || form.getFormName().isBlank()) {
             throw ValidationException.of("表单名称不能为空");
         }
-        Form query = new Form();
+        FormInfo query = new FormInfo();
         query.setFormCode(form.getFormCode());
         if (selectOneByEntity(query) != null) {
             throw ValidationException.of("表单编码已存在: " + form.getFormCode());
@@ -82,9 +82,9 @@ public class FormService extends BaseService<Form, FormMapper> {
     }
 
     /** 修改表单：仅改名/启停，表单编码不可变更；启停变更后由调用方广播缓存刷新 */
-    public Form update(Form param) {
+    public FormInfo update(FormInfo param) {
         log.info("表单修改, id={}, formName={}, formStatus={}", param.getId(), param.getFormName(), param.getFormStatus());
-        Form form = selectById(param.getId());
+        FormInfo form = selectById(param.getId());
         if (form == null) {
             throw ValidationException.of("表单不存在: " + param.getId());
         }
@@ -108,7 +108,7 @@ public class FormService extends BaseService<Form, FormMapper> {
     @Transactional
     public Integer remove(Long id) {
         log.info("表单删除, id={}", id);
-        Form form = selectById(id);
+        FormInfo form = selectById(id);
         if (form == null) {
             throw ValidationException.of("表单不存在: " + id);
         }
@@ -133,10 +133,10 @@ public class FormService extends BaseService<Form, FormMapper> {
     }
 
     /** 启用中表单校验（客户端渲染/提交前置）：不存在或已停用统一拒绝 */
-    public Form getEnabledForm(String formCode) {
-        Form query = new Form();
+    public FormInfo getEnabledForm(String formCode) {
+        FormInfo query = new FormInfo();
         query.setFormCode(formCode);
-        Form form = selectOneByEntity(query);
+        FormInfo form = selectOneByEntity(query);
         if (form == null || FormStatusEnum.DISABLED.name().equals(form.getFormStatus())) {
             throw ValidationException.of("表单不存在或已停用: " + formCode);
         }

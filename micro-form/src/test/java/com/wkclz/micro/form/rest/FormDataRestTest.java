@@ -6,7 +6,7 @@ import com.wkclz.micro.form.bean.dto.FormDataDto;
 import com.wkclz.micro.form.bean.entity.FormData;
 import com.wkclz.micro.form.bean.entity.FormField;
 import com.wkclz.micro.form.bean.req.DataPageReq;
-import com.wkclz.micro.form.bean.req.FormInfoReq;
+import com.wkclz.micro.form.bean.req.FormInfoInfoReq;
 import com.wkclz.micro.form.bean.resp.DataInfoResp;
 import com.wkclz.micro.form.service.FormDataService;
 import com.wkclz.web.bean.RemoveReq;
@@ -77,7 +77,7 @@ class FormDataRestTest {
         when(formDataService.getDataInfo(1L)).thenReturn(new FormDataService.DataDetail(
             data(2), List.of(new FormField())));
 
-        FormInfoReq req = new FormInfoReq();
+        FormInfoInfoReq req = new FormInfoInfoReq();
         req.setId(1L);
         R<DataInfoResp> result = formDataRest.dataInfo(req);
 
