@@ -42,6 +42,7 @@
         <module>micro-fileos</module>
         <module>micro-liteflow</module>
         <module>micro-form</module>
+        <module>micro-validate</module>
         <module>micro-fun</module>
         <module>micro-k8s</module>
         <module>micro-mask</module>
@@ -105,6 +106,11 @@
             <dependency>
                 <groupId>com.wkclz.microapp</groupId>
                 <artifactId>micro-form</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.wkclz.microapp</groupId>
+                <artifactId>micro-validate</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>

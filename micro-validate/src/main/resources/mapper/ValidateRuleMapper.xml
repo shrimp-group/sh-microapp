@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wkclz.micro.validate.mapper.ValidateRuleMapper">
+
+    <select id="getValidateRuleList" parameterType="com.wkclz.micro.validate.bean.dto.ValidateRuleDto" resultType="com.wkclz.micro.validate.bean.dto.ValidateRuleDto">
+        SELECT
+            fr.id,
+            fr.form_rule_code,
+            fr.form_rule_name,
+            fr.api_method,
+            fr.api_uri,
+            fr.sort,
+            fr.create_time,
+            fr.create_by,
+            fr.update_time,
+            fr.update_by,
+            fr.remark,
+            fr.version,
+            COUNT(rf.id) item_count
+        FROM
+            validate_rule fr
+            LEFT JOIN validate_rule_field rf ON rf.form_rule_code = fr.form_rule_code AND rf.deleted = 0
+        WHERE
+            fr.deleted = 0
+            <if test="formRuleCode != null">AND fr.form_rule_code LIKE CONCAT('%', #{formRuleCode}, '%')</if>
+            <if test="formRuleName != null">AND fr.form_rule_name LIKE CONCAT('%', #{formRuleName}, '%')</if>
+            <if test="apiMethod != null">AND fr.api_method = #{apiMethod}</if>
+            <if test="apiUri != null">AND fr.api_uri LIKE CONCAT('%', #{apiUri}, '%')</if>
+        GROUP BY
+            fr.id
+    </select>
+
+    <select id="get4Cache" resultType="com.wkclz.micro.validate.bean.dto.ValidateRuleDto">
+        SELECT
+            *
+        FROM
+            validate_rule
+        WHERE
+            deleted = 0
+    </select>
+
+</mapper>

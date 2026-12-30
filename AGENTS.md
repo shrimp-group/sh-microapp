@@ -32,7 +32,7 @@
 │  micro-dict    micro-fileos  micro-form    micro-msg         │
 │  micro-audit   micro-pdf     micro-mask    micro-pay         │
 │  micro-seq     micro-fun     micro-k8s     micro-liteflow    │
-│  micro-rmcheck micro-material micro-wxmp                     │
+│  micro-rmcheck micro-material micro-wxmp   micro-validate    │
 │  micro-autotest micro-report  micro-dag    micro-dbview      │
 │  micro-points  micro-flowable                                 │
 └─────────────────────────────────────────────────────────────┘
@@ -78,6 +78,7 @@
 |------|------|----------|----------|
 | `micro-audit` | 变更审计 | `/micro-audit` | 数据变更日志记录、字段差异对比 |
 | `micro-rmcheck` | 合规校验 | `/micro-rmcheck` | 校验规则/规则项管理、合规检查 API |
+| `micro-validate` | 接口参数校验 | `/micro-validate` | 校验规则/校验项/验证器模板管理、ValidateAop 按 method+uri 拦截宿主接口参数（JSONPath 取值、仅校验第一个参数）、25 种内置验证器、Redis 时间戳热更新缓存（自 micro-form 规则域迁出） |
 
 ### 支付类
 
